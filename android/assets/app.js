@@ -1,4 +1,4 @@
-/* پیام‌ها — اپ پیامک شخصی متصل به وب‌سرویس نواتل */
+/* پیام‌ها — اپ پیامک شخصی: سیم‌کارت ۱، سیم‌کارت ۲ و خط API نواتل */
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -13,11 +13,10 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>',
   retry: '<svg viewBox="0 0 24 24"><path d="M17.7 6.3A8 8 0 1 0 19.7 14h-2.1a6 6 0 1 1-1.3-6.3L13 11h7V4z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>',
-  info: '<svg viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16z"/></svg>',
-  draft: '<svg viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5-4-4L4 16z"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5z"/></svg>',
 };
 
-const CODES = {
+const API_CODES = {
   200: 'موفق',
   1000: 'گیرنده‌ای وجود ندارد یا همه گیرنده‌ها مسدود شده‌اند',
   1001: 'موجودی پنل کافی نیست',
@@ -30,15 +29,27 @@ const CODES = {
   401: 'کلید API نامعتبر است',
   403: 'دسترسی رد شد؛ کلید API را بررسی کنید',
 };
+const SIM_CODES = {
+  1: 'ارسال ناموفق بود (اعتبار سیم‌کارت یا خطای اپراتور)',
+  2: 'رادیوی گوشی خاموش است (حالت هواپیما؟)',
+  3: 'خطای داخلی در ساخت پیامک',
+  4: 'سیم‌کارت آنتن ندارد',
+  [-100]: 'پاسخی از شبکه دریافت نشد',
+  [-101]: 'اجازه ارسال پیامک داده نشده',
+};
 
 // ---------------------------------------------------------------- storage
 const KEY = 'nsms.v2';
 const state = (() => {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.threads) return s;
-  } catch (e) { /* ignore */ }
-  return { settings: { apiKey: '', bearer: false, src: '', templateId: '', param: 'text' }, threads: {}, names: {} };
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* ignore */ }
+  if (!s || !s.threads) s = { threads: {}, names: {} };
+  s.settings = Object.assign({ apiKey: '', bearer: false, src: '', templateId: '', param: 'text', defaultLine: '' }, s.settings);
+  s.names = s.names || {};
+  s.lineOf = s.lineOf || {};   // خط انتخاب‌شده برای هر گفتگو
+  s.simOut = s.simOut || [];   // پیامک‌های سیم‌کارتی که هنوز در پایگاه پیامک گوشی دیده نشده‌اند
+  for (const t of Object.values(s.threads)) for (const m of t.messages) { m.line = m.line || 'api'; m.dir = 'out'; }
+  return s;
 })();
 let saveTimer = 0;
 function save(now) {
@@ -47,7 +58,6 @@ function save(now) {
   now ? run() : (saveTimer = setTimeout(run, 150));
 }
 window.addEventListener('pagehide', () => save(true));
-document.addEventListener('visibilitychange', () => document.hidden && save(true));
 
 // ---------------------------------------------------------------- utils
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -55,8 +65,9 @@ const toEnDigits = (s) => String(s || '')
   .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
   .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const toFaDigits = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+const LTR = (s) => '⁦' + s + '⁩';
 
-/** شماره را به شکل استاندارد 09xxxxxxxxx برمی‌گرداند یا null */
+/** شماره موبایل ایران به شکل 09xxxxxxxxx یا null */
 function normPhone(raw) {
   let p = toEnDigits(raw).replace(/[\s\-()]/g, '');
   if (p.startsWith('+')) p = p.slice(1);
@@ -65,51 +76,131 @@ function normPhone(raw) {
   else if (/^9\d{9}$/.test(p)) p = '0' + p;
   return /^09\d{9}$/.test(p) ? p : null;
 }
-// \u2066…\u2069 = جهت چپ‌به‌راست تا ارقام جابه‌جا نشوند
-const fmtPhone = (p) => '\u2066' + toFaDigits(p.replace(/^(\d{4})(\d{3})(\d{4})$/, '$1 $2 $3')) + '\u2069';
+/** کلید گفتگو: موبایل استاندارد، یا رقم‌ها (سرشماره/ثابت)، یا نام فرستنده */
+function keyOf(addr) {
+  const p = normPhone(addr);
+  if (p) return p;
+  const d = toEnDigits(addr).replace(/[\s\-()]/g, '');
+  if (/^\+?\d+$/.test(d)) return d.replace(/^\+/, '');
+  return String(addr || '').trim();
+}
+const isMobile = (k) => /^09\d{9}$/.test(k);
+const canReply = (k) => /^\d{3,15}$/.test(k);
+function fmtPhone(k) {
+  if (isMobile(k)) return LTR(toFaDigits(k.replace(/^(\d{4})(\d{3})(\d{4})$/, '$1 $2 $3')));
+  if (/^\d+$/.test(k)) return LTR(toFaDigits(k));
+  return k;
+}
+const displayName = (k) => state.names[k] || fmtPhone(k);
 
 const AVATAR_COLORS = ['#e8505b', '#f08a24', '#d4a20c', '#3fa34d', '#1e9e94', '#2f8fd8', '#5c6bc0', '#8e5bd6', '#c2439c', '#6d7b8a'];
-function avatarHtml(phone, cls = '') {
+function avatarHtml(k, cls = '') {
   let h = 0;
-  for (const c of phone) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const name = state.names[phone];
+  for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const name = state.names[k] || (/^\d+$/.test(k) ? '' : k);
   const letter = name ? [...name.trim()][0] : '';
-  return `<div class="avatar ${cls}" style="--c:${AVATAR_COLORS[h % AVATAR_COLORS.length]}">${letter ? esc(letter) : ICON.person}</div>`;
+  return `<div class="avatar ${cls}" style="--c:${AVATAR_COLORS[h % AVATAR_COLORS.length]}">${letter ? esc(letter.toUpperCase()) : ICON.person}</div>`;
 }
-const displayName = (p) => state.names[p] || fmtPhone(p);
 
 const fmtTime = new Intl.DateTimeFormat('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false });
 const fmtWeekday = new Intl.DateTimeFormat('fa-IR', { weekday: 'long' });
 const fmtShortDate = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'short' });
 const fmtFullDate = new Intl.DateTimeFormat('fa-IR', { day: 'numeric', month: 'long', year: 'numeric' });
 const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const dayDiff = (ts) => Math.round((startOfDay(Date.now()) - startOfDay(ts)) / 864e5);
 function relDay(ts) {
-  const diff = Math.round((startOfDay(Date.now()) - startOfDay(ts)) / 864e5);
-  if (diff === 0) return 'امروز';
-  if (diff === 1) return 'دیروز';
-  if (diff < 7) return fmtWeekday.format(ts);
+  const d = dayDiff(ts);
+  if (d === 0) return 'امروز';
+  if (d === 1) return 'دیروز';
+  if (d < 7) return fmtWeekday.format(ts);
   return fmtFullDate.format(ts);
 }
 function listTime(ts) {
-  const diff = Math.round((startOfDay(Date.now()) - startOfDay(ts)) / 864e5);
-  if (diff === 0) return fmtTime.format(ts);
-  if (diff === 1) return 'دیروز';
-  if (diff < 7) return fmtWeekday.format(ts);
+  const d = dayDiff(ts);
+  if (d === 0) return fmtTime.format(ts);
+  if (d === 1) return 'دیروز';
+  if (d < 7) return fmtWeekday.format(ts);
   return fmtShortDate.format(ts);
 }
 
-/** شمارش تعداد پیامک (فارسی ۷۰ / چندبخشی ۶۷، لاتین ۱۶۰ / ۱۵۳) */
 function smsCount(text) {
   const len = [...text].length;
   if (!len) return { len: 0, parts: 0 };
   const unicode = /[^\x00-\x7F]/.test(text);
   const single = unicode ? 70 : 160, multi = unicode ? 67 : 153;
-  return { len, parts: len <= single ? 1 : Math.ceil(len / multi), single, multi };
+  return { len, parts: len <= single ? 1 : Math.ceil(len / multi) };
 }
 
-function isConfigured() {
+function apiConfigured() {
   const s = state.settings;
   return !!(s.apiKey && s.src && /^\d+$/.test(s.templateId) && s.param);
+}
+
+// ---------------------------------------------------------------- lines
+// خط = 'api' یا 'sim:<subId>'
+let sims = [];                         // [{subId, slot, carrier}]
+let perm = { sms: false, send: false, phone: false, contacts: false };
+let simMsgs = {};                      // key -> پیام‌های پایگاه پیامک گوشی
+
+const simOf = (line) => sims.find((s) => 'sim:' + s.subId === line);
+function lineCls(line) {
+  if (line === 'api') return 'api';
+  const s = simOf(line);
+  return s && s.slot === 1 ? 'sim2' : 'sim1';
+}
+function lineShort(line) {
+  if (line === 'api') return 'API';
+  const s = simOf(line);
+  return s && sims.length > 1 ? toFaDigits(s.slot + 1) : (s ? toFaDigits(s.slot + 1) : '؟');
+}
+function lineName(line) {
+  if (line === 'api') return 'خط API';
+  const s = simOf(line);
+  if (!s) return 'سیم‌کارت';
+  return sims.length > 1 || s.slot >= 0 ? `سیم ${toFaDigits(s.slot + 1)}` : 'سیم‌کارت';
+}
+function lineDesc(line) {
+  if (line === 'api') return apiConfigured() ? `نواتل، ${fmtPhone(state.settings.src)}` : 'تنظیم نشده';
+  const s = simOf(line);
+  return s ? (s.carrier || 'سیم‌کارت') : 'در دسترس نیست';
+}
+const lineBadge = (line) => `<span class="lb lb--${lineCls(line)}">${lineShort(line)}</span>`;
+function allLines() {
+  return sims.map((s) => 'sim:' + s.subId).concat('api');
+}
+function linesFor(key) {
+  return allLines().filter((l) => (l === 'api' ? isMobile(key) : perm.send && canReply(key)));
+}
+function lineForThread(key) {
+  const ok = linesFor(key);
+  const cands = [state.lineOf[key]];
+  const msgs = messagesOf(key);
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].dir === 'in') { cands.push(msgs[i].line); break; }
+  cands.push(state.settings.defaultLine);
+  for (const c of cands) if (c && ok.includes(c)) return c;
+  return ok[0] || null;
+}
+
+// ---------------------------------------------------------------- messages model
+function getThread(key) {
+  if (!state.threads[key]) state.threads[key] = { phone: key, messages: [], draft: '', updated: Date.now() };
+  return state.threads[key];
+}
+function messagesOf(key) {
+  const t = state.threads[key];
+  return [].concat(t ? t.messages : [], simMsgs[key] || [], state.simOut.filter((m) => m.key === key))
+    .sort((a, b) => a.ts - b.ts);
+}
+function allKeys() {
+  const keys = new Set(Object.keys(simMsgs));
+  for (const t of Object.values(state.threads)) if (t.messages.length || t.draft) keys.add(t.phone);
+  for (const m of state.simOut) keys.add(m.key);
+  return [...keys];
+}
+function threadUpdated(key) {
+  const msgs = messagesOf(key);
+  const t = state.threads[key];
+  return Math.max(msgs.length ? msgs[msgs.length - 1].ts : 0, t && t.draft ? t.updated || 0 : 0);
 }
 
 // ---------------------------------------------------------------- native bridge
@@ -119,9 +210,11 @@ window.__nsms = {
   resolve(id, json) {
     const cb = pending[id];
     delete pending[id];
-    if (cb) { try { cb(JSON.parse(json)); } catch (e) { cb({ ok: false, error: String(e) }); } }
+    if (cb) { try { cb(JSON.parse(json)); } catch (e) { cb({ error: String(e) }); } }
   },
   back() { return goBack() ? 'true' : 'false'; },
+  smsChanged() { loadSms(); },
+  resumed() { refreshLines(); },
 };
 function callNative(method, ...args) {
   return new Promise((resolve) => {
@@ -129,6 +222,65 @@ function callNative(method, ...args) {
     pending[id] = resolve;
     native[method](...args, id);
   });
+}
+
+async function refreshLines(info) {
+  if (!native) return;
+  const r = info || await callNative('simInfo');
+  perm = r.perm || perm;
+  sims = (r.sims || []).sort((a, b) => a.slot - b.slot);
+  if (perm.send && !sims.length) sims = [{ subId: -1, slot: 0, carrier: '' }];
+  if (!state.settings.defaultLine || (state.settings.defaultLine !== 'api' && !simOf(state.settings.defaultLine))) {
+    state.settings.defaultLine = sims.length ? 'sim:' + sims[0].subId : 'api';
+  }
+  if (perm.contacts) loadContacts(false, true);
+  await loadSms();
+  rerender();
+}
+
+let loadingSms = false, loadAgain = false;
+async function loadSms() {
+  if (!native || !perm.sms) { simMsgs = {}; return; }
+  if (loadingSms) { loadAgain = true; return; }
+  loadingSms = true;
+  const r = await callNative('loadSms', 4000);
+  loadingSms = false;
+  const map = {};
+  const one = sims.length === 1 ? sims[0] : null;
+  for (const m of r.list || []) {
+    const key = keyOf(m.addr);
+    if (!key) continue;
+    let line = 'sim:' + m.sub;
+    if (!simOf(line)) line = one ? 'sim:' + one.subId : (sims.find((s) => s.slot === m.slot) ? 'sim:' + sims.find((s) => s.slot === m.slot).subId : 'sim:' + m.sub);
+    const dir = m.type === 1 ? 'in' : 'out';
+    const status = m.type === 5 ? 'failed' : (m.type === 4 || m.type === 6) ? 'sending' : 'sent';
+    (map[key] = map[key] || []).push({
+      id: 's' + m.id, sys: true, text: m.body || '', ts: m.ts, dir, status, line,
+      error: status === 'failed' ? 'ارسال نشد' : '',
+    });
+  }
+  simMsgs = map;
+  // پیامک‌های ارسالی خود اپ که اکنون در پایگاه گوشی ثبت شده‌اند را حذف کن
+  const before = state.simOut.length;
+  state.simOut = state.simOut.filter((p) => p.status === 'failed' ||
+    !(map[p.key] || []).some((m) => m.dir === 'out' && m.text === p.text && Math.abs(m.ts - p.ts) < 180e3));
+  if (state.simOut.length !== before) save();
+  rerender();
+  if (loadAgain) { loadAgain = false; loadSms(); }
+}
+
+async function requestPerms() {
+  if (!native) return;
+  const r = await callNative('requestPerms');
+  await refreshLines(r);
+  if (!perm.sms || !perm.send) {
+    const ok = await confirmDialog({
+      title: 'دسترسی داده نشد',
+      text: 'برای مدیریت سیم‌کارت‌ها، در تنظیمات اپ اجازه «پیامک» و «تلفن» را بدهید. اگر گزینه غیرفعال بود، در صفحه اطلاعات برنامه از منوی ⋮ گزینه «اجازه تنظیمات محدودشده» را بزنید.',
+      ok: 'باز کردن تنظیمات',
+    });
+    if (ok) native.openAppSettings();
+  } else snack('سیم‌کارت‌ها متصل شدند');
 }
 
 async function apiSend(phone, text) {
@@ -141,7 +293,6 @@ async function apiSend(phone, text) {
   };
   const auth = (s.bearer ? 'Bearer ' : '') + s.apiKey.trim();
   if (!native) {
-    // اجرا در مرورگر (پیش‌نمایش): ارسال واقعی فقط داخل اپ اندروید ممکن است
     await new Promise((r) => setTimeout(r, 700));
     return { ok: false, code: 0, message: 'ارسال واقعی فقط داخل اپ اندروید انجام می‌شود' };
   }
@@ -155,7 +306,15 @@ async function apiSend(phone, text) {
     message = j.message || '';
   } catch (e) { message = ''; }
   const ok = code === 200 && r.http < 400;
-  return { ok, code, message: ok ? '' : (CODES[code] || message || `خطای ناشناخته (HTTP ${r.http})`), detail: message };
+  return { ok, code, message: ok ? '' : (API_CODES[code] || message || `خطای ناشناخته (HTTP ${r.http})`) };
+}
+
+async function simSend(line, dest, text) {
+  const s = simOf(line);
+  if (!native || !s) return { ok: false, code: 0, message: 'سیم‌کارت در دسترس نیست' };
+  const r = await callNative('sendSim', s.subId, dest, text);
+  if (r.ok) return { ok: true };
+  return { ok: false, code: r.code, message: SIM_CODES[r.code] || r.error || 'ارسال با سیم‌کارت ناموفق بود' };
 }
 
 // ---------------------------------------------------------------- theme
@@ -170,7 +329,7 @@ if (!native) matchMedia('(prefers-color-scheme: dark)').addEventListener('change
 
 // ---------------------------------------------------------------- navigation
 const stack = [{ name: 'list' }];
-let current = null; // phone of open thread
+let current = null;
 
 function show(route, dir) {
   const target = $('#scr-' + route.name);
@@ -180,8 +339,7 @@ function show(route, dir) {
   if (prev) {
     if (dir === 'back') {
       prev.classList.add('leave');
-      prev.addEventListener('animationend', () => { prev.hidden = true; prev.classList.remove('leave'); }, { once: true });
-      setTimeout(() => { prev.hidden = true; prev.classList.remove('leave'); }, 300);
+      setTimeout(() => { prev.hidden = true; prev.classList.remove('leave'); }, 230);
     } else {
       void target.offsetWidth;
       target.classList.add('enter');
@@ -203,16 +361,18 @@ function go(name, extra) {
 function goBack() {
   if (closeOverlays()) return true;
   if (stack.length <= 1) return false;
-  document.activeElement && document.activeElement.blur();
+  if (document.activeElement) document.activeElement.blur();
   const leaving = stack.pop();
   if (leaving.name === 'thread') saveDraft();
   show(stack[stack.length - 1], 'back');
   return true;
 }
-/** جایگزینی صفحه فعلی (مثلاً از «گفتگوی جدید» به خود گفتگو) */
-function replace(name, extra) {
-  stack.pop();
-  go(name, extra);
+function replace(name, extra) { stack.pop(); go(name, extra); }
+const topScreen = () => stack[stack.length - 1].name;
+function rerender() {
+  if (topScreen() === 'list') renderList();
+  if (topScreen() === 'thread' && current) { renderMessages(); renderLineChip(); }
+  if (topScreen() === 'settings') renderLinesSettings();
 }
 document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-go]');
@@ -232,7 +392,7 @@ function sheet({ title, text, actions }) {
   const el = $('#sheet');
   el.innerHTML = `<div class="sheet__handle"></div>
     ${title || text ? `<div class="sheet__head">${title ? `<b>${esc(title)}</b>` : ''}${text ? `<p>${esc(text)}</p>` : ''}</div>` : ''}
-    ${actions.map((a, i) => `<button class="row ${a.danger ? 'row--danger' : ''}" data-i="${i}">${a.icon || ''}<div class="row__main"><div class="row__title">${esc(a.label)}</div></div></button>`).join('')}`;
+    ${actions.map((a, i) => `<button class="row ${a.danger ? 'row--danger' : ''} ${a.disabled ? 'is-disabled' : ''}" data-i="${i}">${a.icon || ''}<div class="row__main"><div class="row__title">${a.html || esc(a.label)}</div>${a.sub ? `<div class="row__sub">${a.sub}</div>` : ''}</div>${a.trail || ''}</button>`).join('')}`;
   $$('[data-i]', el).forEach((b) => b.addEventListener('click', () => { closeOverlays(); actions[b.dataset.i].run(); }));
   $('#scrim').hidden = false;
   el.hidden = false;
@@ -263,11 +423,10 @@ function snack(text) {
 
 function copyText(text) {
   if (native) native.copy(text);
-  else navigator.clipboard && navigator.clipboard.writeText(text);
+  else if (navigator.clipboard) navigator.clipboard.writeText(text);
   snack('کپی شد');
 }
 
-/** لمس طولانی */
 function onLongPress(root, selector, handler) {
   let timer = 0, target = null, sx = 0, sy = 0, fired = false;
   root.addEventListener('touchstart', (e) => {
@@ -283,7 +442,7 @@ function onLongPress(root, selector, handler) {
       handler(target);
     }, 450);
   }, { passive: true });
-  const cancel = () => { clearTimeout(timer); target && target.classList.remove('pressed'); };
+  const cancel = () => { clearTimeout(timer); if (target) target.classList.remove('pressed'); };
   root.addEventListener('touchmove', (e) => {
     if (Math.hypot(e.touches[0].clientX - sx, e.touches[0].clientY - sy) > 10) cancel();
   }, { passive: true });
@@ -297,11 +456,7 @@ function onLongPress(root, selector, handler) {
 }
 
 // ---------------------------------------------------------------- list screen
-function sortedThreads() {
-  return Object.values(state.threads)
-    .filter((t) => t.messages.length || t.draft)
-    .sort((a, b) => (b.updated || 0) - (a.updated || 0));
-}
+let filter = 'all';
 
 function highlight(text, q) {
   if (!q) return esc(text);
@@ -310,31 +465,51 @@ function highlight(text, q) {
   return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
 }
 
+function renderFilter() {
+  const lines = allLines().filter((l) => l !== 'api' || apiConfigured() || Object.values(state.threads).some((t) => t.messages.length));
+  const el = $('#line-filter');
+  el.hidden = lines.length < 2;
+  if (filter !== 'all' && !lines.includes(filter)) filter = 'all';
+  el.innerHTML = [`<button class="chip ${filter === 'all' ? 'is-on' : ''}" data-f="all">همه</button>`]
+    .concat(lines.map((l) => `<button class="chip ${filter === l ? 'is-on' : ''}" data-f="${l}">${lineBadge(l)} ${lineName(l)}</button>`)).join('');
+}
+$('#line-filter').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-f]');
+  if (b) { filter = b.dataset.f; renderList(); }
+});
+
 function renderList() {
-  $('#setup-banner').hidden = isConfigured();
+  $('#perm-banner').hidden = !native || (perm.sms && perm.send);
+  renderFilter();
   const q = $('#search').value.trim();
   const qn = toEnDigits(q).replace(/\s/g, '');
-  let items = sortedThreads();
+  let items = allKeys().map((k) => ({ key: k, msgs: messagesOf(k), updated: threadUpdated(k) }));
+  if (filter !== 'all') items = items.filter((t) => t.msgs.some((m) => m.line === filter));
   if (q) {
-    items = items.filter((t) => (state.names[t.phone] || '').includes(q) ||
-      (qn && t.phone.includes(qn)) || t.messages.some((m) => m.text.includes(q)));
+    items = items.filter((t) => (state.names[t.key] || '').includes(q) || t.key.toLowerCase().includes(q.toLowerCase()) ||
+      (qn && t.key.includes(qn)) || t.msgs.some((m) => m.text.includes(q)));
   }
-  $('#threads').innerHTML = items.map((t) => {
-    const last = t.messages[t.messages.length - 1];
-    let snippet, cls = '';
-    if (t.draft && t.phone !== current) {
+  items.sort((a, b) => b.updated - a.updated);
+  $('#threads').innerHTML = items.slice(0, 400).map(({ key, msgs, updated }) => {
+    const t = state.threads[key];
+    const shown = filter === 'all' ? msgs : msgs.filter((m) => m.line === filter);
+    const last = shown[shown.length - 1];
+    const used = [...new Set(msgs.map((m) => m.line))].sort();
+    let snippet = '', cls = '';
+    if (t && t.draft && key !== current) {
       snippet = `<b>پیش‌نویس:</b> <span>${esc(t.draft)}</span>`; cls = 'is-draft';
     } else if (last) {
-      const hit = q && !last.text.includes(q) ? t.messages.slice().reverse().find((m) => m.text.includes(q)) : null;
+      const hit = q && !last.text.includes(q) ? shown.slice().reverse().find((m) => m.text.includes(q)) : null;
       const m = hit || last;
       if (m.status === 'failed') { cls = 'is-failed'; snippet = `${ICON.error}<span>ارسال نشد: ${highlight(m.text, q)}</span>`; }
-      else snippet = `<span>شما: ${highlight(m.text, q)}</span>`;
-    } else snippet = '';
-    return `<li class="thread" data-phone="${t.phone}">
-      ${avatarHtml(t.phone)}
+      else snippet = `<span>${m.dir === 'out' ? 'شما: ' : ''}${highlight(m.text, q)}</span>`;
+    }
+    return `<li class="thread" data-phone="${esc(key)}">
+      ${avatarHtml(key)}
       <div class="thread__main">
-        <div class="thread__top"><div class="thread__name">${highlight(displayName(t.phone), q)}</div>
-        <div class="thread__time">${listTime(t.updated)}</div></div>
+        <div class="thread__top"><div class="thread__name"><span>${highlight(displayName(key), q)}</span>
+          <span class="thread__lines">${used.map(lineBadge).join('')}</span></div>
+        <div class="thread__time">${updated ? listTime(updated) : ''}</div></div>
         <div class="thread__snippet ${cls}">${snippet}</div>
       </div></li>`;
   }).join('');
@@ -345,19 +520,10 @@ $('#threads').addEventListener('click', (e) => {
   const li = e.target.closest('.thread');
   if (li) go('thread', { phone: li.dataset.phone });
 });
-onLongPress($('#threads'), '.thread', (li) => {
-  const phone = li.dataset.phone;
-  sheet({
-    title: displayName(phone),
-    actions: [
-      { label: 'کپی شماره', icon: ICON.copy, run: () => copyText(phone) },
-      { label: 'حذف گفتگو', icon: ICON.trash, danger: true, run: () => deleteThread(phone) },
-    ],
-  });
-});
+onLongPress($('#threads'), '.thread', (li) => threadMenu(li.dataset.phone));
 $('#search').addEventListener('input', renderList);
+$('#perm-banner').addEventListener('click', requestPerms);
 
-// FAB جمع می‌شود وقتی اسکرول می‌کنید
 let lastY = 0;
 $('#list-scroll').addEventListener('scroll', (e) => {
   const y = e.target.scrollTop;
@@ -365,115 +531,149 @@ $('#list-scroll').addEventListener('scroll', (e) => {
   lastY = y;
 }, { passive: true });
 
-async function deleteThread(phone) {
-  const ok = await confirmDialog({ title: 'حذف گفتگو؟', text: `همه پیام‌های ${displayName(phone)} از این گوشی پاک می‌شود.`, ok: 'حذف', danger: true });
+function threadMenu(key) {
+  const actions = [{ label: 'کپی شماره', icon: ICON.copy, run: () => copyText(key) }];
+  actions.push({ label: 'حذف گفتگو', icon: ICON.trash, danger: true, run: () => deleteThread(key) });
+  sheet({ title: displayName(key), actions });
+}
+
+async function deleteThread(key) {
+  const hasSys = (simMsgs[key] || []).length > 0;
+  const ok = await confirmDialog({
+    title: 'حذف گفتگو؟',
+    text: hasSys
+      ? 'پیام‌های خط API و پیش‌نویس پاک می‌شود. پیامک‌های سیم‌کارت فقط از اپ پیامک اصلی گوشی قابل حذف هستند.'
+      : `همه پیام‌های ${displayName(key)} از این گوشی پاک می‌شود.`,
+    ok: 'حذف', danger: true,
+  });
   if (!ok) return;
-  delete state.threads[phone];
+  delete state.threads[key];
+  delete state.lineOf[key];
+  state.simOut = state.simOut.filter((m) => m.key !== key);
   save();
-  if (current === phone) goBack();
-  renderList();
-  snack('گفتگو حذف شد');
+  if (current === key && !hasSys) goBack();
+  rerender();
+  snack('حذف شد');
 }
 
 // ---------------------------------------------------------------- thread screen
-function getThread(phone) {
-  if (!state.threads[phone]) state.threads[phone] = { phone, messages: [], draft: '', updated: Date.now() };
-  return state.threads[phone];
-}
-
-function openThread(phone) {
-  current = phone;
-  const t = getThread(phone);
-  $('#th-avatar').outerHTML = avatarHtml(phone, 'avatar--sm').replace('class="avatar', 'id="th-avatar" class="avatar');
-  $('#th-name').textContent = displayName(phone);
-  $('#th-sub').textContent = state.names[phone] ? fmtPhone(phone) : '';
+function openThread(key) {
+  current = key;
+  $('#th-avatar').outerHTML = avatarHtml(key, 'avatar--sm').replace('class="avatar', 'id="th-avatar" class="avatar');
+  $('#th-name').textContent = displayName(key);
+  $('#th-sub').textContent = state.names[key] ? fmtPhone(key) : '';
+  const t = state.threads[key];
   const box = $('#composer');
-  box.value = t.draft || '';
+  box.value = (t && t.draft) || '';
+  const reply = canReply(key);
+  $('#composer-bar').hidden = !reply;
+  $('#no-reply').hidden = reply;
   autoGrow();
   updateComposer();
+  renderLineChip();
   renderMessages();
-  if (!t.messages.length) setTimeout(() => box.focus(), 320);
+  if (reply && !messagesOf(key).length) setTimeout(() => box.focus(), 320);
 }
 
+function renderLineChip() {
+  const line = lineForThread(current);
+  $('#line-chip').innerHTML = line ? `${lineBadge(line)}${ICON.down}` : `<span class="lb">!</span>`;
+  $('#line-chip').dataset.line = line || '';
+}
+
+$('#line-chip').addEventListener('click', () => {
+  const key = current;
+  const cur = lineForThread(key);
+  const ok = linesFor(key);
+  const actions = allLines().map((l) => ({
+    html: `${lineName(l)}`,
+    sub: lineDesc(l),
+    icon: lineBadge(l).replace('class="lb', 'style="height:30px;min-width:30px;font-size:13px;border-radius:9px" class="lb'),
+    trail: `<span class="radio ${l === cur ? 'on' : ''}"></span>`,
+    disabled: !ok.includes(l),
+    run: () => {
+      if (!ok.includes(l)) {
+        snack(l === 'api' ? 'خط API فقط به شماره موبایل ارسال می‌کند' : 'سیم‌کارت در دسترس نیست');
+        return;
+      }
+      state.lineOf[key] = l;
+      save();
+      renderLineChip();
+      if (l === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('settings'); }
+    },
+  }));
+  if (native && !perm.send) {
+    actions.unshift({ label: 'اتصال سیم‌کارت‌ها', sub: 'اجازه دسترسی به پیامک و تلفن', icon: ICON.retry, run: requestPerms });
+  }
+  sheet({ title: 'ارسال از', actions });
+});
+
 function renderMessages(popId) {
-  const t = state.threads[current];
+  const key = current;
+  const msgs = messagesOf(key);
   const el = $('#messages');
-  if (!t || !t.messages.length) {
-    el.innerHTML = `<div class="thread-empty">${avatarHtml(current)}<b>${esc(displayName(current))}</b>
-      ${state.names[current] ? `<bdi dir="ltr">${fmtPhone(current)}</bdi>` : ''}<br>اولین پیامک را بنویسید</div>`;
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  if (!msgs.length) {
+    el.innerHTML = `<div class="thread-empty">${avatarHtml(key)}<b>${esc(displayName(key))}</b>
+      ${state.names[key] ? fmtPhone(key) : ''}<br>اولین پیامک را بنویسید</div>`;
     return;
   }
+  const multiLine = new Set(msgs.map((m) => m.line)).size > 1 || sims.length > 1;
   let html = '', prevDay = null;
-  t.messages.forEach((m, i) => {
+  const near = (a, b) => a && b && a.dir === b.dir && a.line === b.line &&
+    startOfDay(a.ts) === startOfDay(b.ts) && Math.abs(a.ts - b.ts) < 5 * 60e3;
+  msgs.forEach((m, i) => {
     const day = startOfDay(m.ts);
-    const prev = t.messages[i - 1], next = t.messages[i + 1];
     if (day !== prevDay) { html += `<div class="day-chip">${relDay(m.ts)}</div>`; prevDay = day; }
-    const near = (a, b) => a && b && startOfDay(a.ts) === startOfDay(b.ts) && Math.abs(a.ts - b.ts) < 5 * 60e3;
-    const first = !near(prev, m), last = !near(m, next);
+    const first = !near(msgs[i - 1], m) || day !== startOfDay(msgs[i - 1].ts);
+    const last = !near(m, msgs[i + 1]);
+    const badge = multiLine ? lineBadge(m.line) : '';
     let meta;
-    if (m.status === 'sending') meta = '<span class="spinner"></span> در حال ارسال';
-    else if (m.status === 'failed') meta = `${ICON.error} ارسال نشد، برای تلاش دوباره لمس کنید`;
-    else meta = `${fmtTime.format(m.ts)} <span class="ok">${ICON.check}</span>`;
-    html += `<div class="msg ${first ? 'first new-group' : ''} ${last ? 'last' : ''} is-${m.status} ${m.id === popId ? 'pop' : ''}" data-id="${m.id}">
+    if (m.status === 'sending') meta = `<span class="spinner"></span> در حال ارسال ${badge}`;
+    else if (m.status === 'failed') meta = `${ICON.error} ارسال نشد، برای تلاش دوباره لمس کنید ${badge}`;
+    else if (m.dir === 'in') meta = `${badge} ${fmtTime.format(m.ts)}`;
+    else meta = `${fmtTime.format(m.ts)} <span class="ok">${ICON.check}</span> ${badge}`;
+    html += `<div class="msg ${m.dir} line-${lineCls(m.line)} ${first ? 'first new-group' : ''} ${last ? 'last' : ''} is-${m.status} ${m.id === popId ? 'pop' : ''}" data-id="${m.id}">
       <div class="bubble">${esc(m.text)}</div><div class="msg__meta">${meta}</div></div>`;
   });
   el.innerHTML = html;
-  el.scrollTop = el.scrollHeight;
+  if (atBottom || popId || !el._seen || el._seen !== key) el.scrollTop = el.scrollHeight;
+  el._seen = key;
 }
 
-function findMsg(id) {
-  const t = state.threads[current];
-  return t && t.messages.find((m) => m.id === id);
-}
+function findMsg(id) { return messagesOf(current).find((m) => m.id === id); }
 
 $('#messages').addEventListener('click', (e) => {
   const el = e.target.closest('.msg.is-failed');
-  if (el) failedSheet(findMsg(el.dataset.id));
+  if (el) msgMenu(findMsg(el.dataset.id), true);
 });
-onLongPress($('#messages'), '.msg', (el) => {
-  const m = findMsg(el.dataset.id);
-  if (!m) return;
-  const actions = [{ label: 'کپی متن', icon: ICON.copy, run: () => copyText(m.text) }];
-  if (m.status === 'failed') actions.push({ label: 'ارسال دوباره', icon: ICON.retry, run: () => resend(m) });
-  actions.push({ label: 'حذف پیام', icon: ICON.trash, danger: true, run: () => deleteMsg(m) });
-  const c = smsCount(m.text);
-  sheet({
-    text: `${fmtFullDate.format(m.ts)}، ساعت ${fmtTime.format(m.ts)}، ${toFaDigits(c.parts)} پیامک`,
-    actions,
-  });
-});
+onLongPress($('#messages'), '.msg', (el) => msgMenu(findMsg(el.dataset.id), false));
 
-function failedSheet(m) {
+function msgMenu(m, failedTap) {
   if (!m) return;
+  const actions = [];
+  if (m.status === 'failed') actions.push({ label: 'ارسال دوباره', icon: ICON.retry, run: () => resend(m) });
+  actions.push({ label: 'کپی متن', icon: ICON.copy, run: () => copyText(m.text) });
+  if (!m.sys) actions.push({ label: 'حذف پیام', icon: ICON.trash, danger: true, run: () => deleteMsg(m) });
+  const c = smsCount(m.text);
+  const info = `${m.dir === 'in' ? 'دریافت' : 'ارسال'} با ${lineName(m.line)}، ${fmtFullDate.format(m.ts)} ساعت ${fmtTime.format(m.ts)}، ${toFaDigits(c.parts)} پیامک`;
   sheet({
-    title: 'پیام ارسال نشد',
-    text: m.error + (m.code ? ` (کد ${toFaDigits(m.code)})` : ''),
-    actions: [
-      { label: 'ارسال دوباره', icon: ICON.retry, run: () => resend(m) },
-      { label: 'کپی متن', icon: ICON.copy, run: () => copyText(m.text) },
-      { label: 'حذف پیام', icon: ICON.trash, danger: true, run: () => deleteMsg(m) },
-    ],
+    title: failedTap ? 'پیام ارسال نشد' : '',
+    text: failedTap ? `${m.error || 'ارسال نشد'}${m.code ? ` (کد ${toFaDigits(m.code)})` : ''}\n${info}` : info,
+    actions,
   });
 }
 
 function deleteMsg(m) {
-  const t = state.threads[current];
-  t.messages = t.messages.filter((x) => x !== m);
+  if (m.line === 'api') {
+    const t = state.threads[current];
+    if (t) t.messages = t.messages.filter((x) => x !== m);
+  } else state.simOut = state.simOut.filter((x) => x !== m);
   save();
   renderMessages();
 }
 
-$('#th-menu').addEventListener('click', () => {
-  const phone = current;
-  sheet({
-    title: displayName(phone),
-    text: state.names[phone] ? fmtPhone(phone) : '',
-    actions: [
-      { label: 'کپی شماره', icon: ICON.copy, run: () => copyText(phone) },
-      { label: 'حذف گفتگو', icon: ICON.trash, danger: true, run: () => deleteThread(phone) },
-    ],
-  });
-});
+$('#th-menu').addEventListener('click', () => threadMenu(current));
 
 // ---------- composer
 const box = $('#composer');
@@ -485,13 +685,11 @@ function updateComposer() {
   const text = box.value;
   $('#send').disabled = !text.trim();
   const c = smsCount(text);
-  $('#counter').textContent = c.len > 30 || c.parts > 1
-    ? `${toFaDigits(c.len)} نویسه، ${toFaDigits(c.parts)} پیامک`
-    : '';
+  $('#counter').textContent = c.len > 30 || c.parts > 1 ? `${toFaDigits(c.len)} نویسه، ${toFaDigits(c.parts)} پیامک` : '';
 }
 function saveDraft() {
-  if (!current || !state.threads[current]) return;
-  const t = state.threads[current];
+  if (!current) return;
+  const t = getThread(current);
   const was = t.draft || '';
   t.draft = box.value;
   if (t.draft && t.draft !== was) t.updated = Date.now();
@@ -505,48 +703,61 @@ window.addEventListener('resize', () => { if (current) { const m = $('#messages'
 $('#send').addEventListener('click', () => {
   const text = box.value.trim();
   if (!text) return;
-  if (!isConfigured()) {
-    snack('ابتدا اتصال به پنل را تنظیم کنید');
-    return go('settings');
+  const key = current;
+  const line = lineForThread(key);
+  if (!line) {
+    if (native && !perm.send) { requestPerms(); return; }
+    snack(isMobile(key) ? 'هیچ خطی برای ارسال در دسترس نیست' : 'برای این شماره سیم‌کارت لازم است');
+    return;
   }
-  const t = getThread(current);
-  const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, ts: Date.now(), status: 'sending' };
-  t.messages.push(m);
+  if (line === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('settings'); return; }
+  const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, ts: Date.now(), status: 'sending', dir: 'out', line, key };
+  const t = getThread(key);
+  if (line === 'api') t.messages.push(m); else state.simOut.push(m);
   t.draft = '';
   t.updated = m.ts;
+  if (!t.messages.length) delete state.threads[key];
+  state.lineOf[key] = line;
   box.value = '';
   autoGrow();
   updateComposer();
   box.focus();
   save();
   renderMessages(m.id);
-  deliver(current, m);
+  deliver(key, m);
 });
 
-async function deliver(phone, m) {
-  const r = await apiSend(phone, m.text);
+async function deliver(key, m) {
+  const r = m.line === 'api' ? await apiSend(key, m.text) : await simSend(m.line, key, m.text);
   m.status = r.ok ? 'sent' : 'failed';
   m.error = r.ok ? '' : r.message;
   m.code = r.ok ? 0 : r.code;
   save();
-  if (current === phone) renderMessages();
-  else if (stack[stack.length - 1].name === 'list') renderList();
-  if (!r.ok && current !== phone) snack(`پیام به ${displayName(phone)} ارسال نشد`);
+  rerender();
+  if (!r.ok && current !== key) snack(`پیام به ${displayName(key)} ارسال نشد`);
+  if (r.ok && m.line !== 'api') setTimeout(loadSms, 1500);
 }
 
 function resend(m) {
+  if (m.sys) {
+    // پیام ناموفق ثبت‌شده در گوشی: یک نسخه جدید با همان خط ارسال می‌شود
+    const copy = { id: Date.now().toString(36), text: m.text, ts: Date.now(), status: 'sending', dir: 'out', line: m.line, key: current };
+    if (!simOf(copy.line)) copy.line = lineForThread(current);
+    if (!copy.line) return snack('خطی برای ارسال در دسترس نیست');
+    if (copy.line === 'api') getThread(current).messages.push(copy); else state.simOut.push(copy);
+    save();
+    renderMessages(copy.id);
+    return deliver(current, copy);
+  }
   m.status = 'sending';
   m.ts = Date.now();
-  const t = state.threads[current];
-  t.messages = t.messages.filter((x) => x !== m).concat(m);
-  t.updated = m.ts;
   save();
   renderMessages();
   deliver(current, m);
 }
 
 // ---------------------------------------------------------------- new conversation
-let contacts = null; // [{name, phone}]
+let contacts = null;
 
 function openNew() {
   const to = $('#to');
@@ -556,69 +767,77 @@ function openNew() {
   loadContacts(false);
 }
 
-async function loadContacts(ask) {
-  if (!native) { contacts = contacts || []; renderContacts(); return; }
+async function loadContacts(ask, silent) {
+  if (!native) { contacts = contacts || []; if (!silent) renderContacts(); return; }
   const r = await callNative('contacts', ask);
   if (r.denied) {
     contacts = null;
-    $('#contacts-perm').hidden = false;
-    renderContacts();
+    if (!silent) { $('#contacts-perm').hidden = false; renderContacts(); }
     return;
   }
+  perm.contacts = true;
   $('#contacts-perm').hidden = true;
   const seen = new Set();
   contacts = [];
   for (const c of r.list || []) {
-    const p = normPhone(c.phone);
-    if (!p || seen.has(p)) continue;
-    seen.add(p);
-    contacts.push({ name: (c.name || '').trim() || fmtPhone(p), phone: p });
-    if (c.name && !state.names[p]) state.names[p] = c.name.trim();
+    const k = keyOf(c.phone);
+    if (!k || !/^\d+$/.test(k) || seen.has(k)) continue;
+    seen.add(k);
+    const name = (c.name || '').trim();
+    contacts.push({ name: name || fmtPhone(k), phone: k });
+    if (name) state.names[k] = name;
   }
   contacts.sort((a, b) => a.name.localeCompare(b.name, 'fa'));
   save();
-  renderContacts();
+  if (silent) rerender(); else renderContacts();
 }
 $('#contacts-allow').addEventListener('click', () => loadContacts(true));
 
 function renderContacts() {
   const q = $('#to').value.trim();
   const qn = toEnDigits(q).replace(/[\s\-]/g, '');
-  // ابتدا گفتگوهای اخیر، سپس مخاطبین
-  const recent = sortedThreads().map((t) => ({ name: displayName(t.phone), phone: t.phone, recent: true }));
+  const qn2 = qn.replace(/^(\+98|0098|98)/, '0');
+  const recent = allKeys().filter((k) => /^\d+$/.test(k)).sort((a, b) => threadUpdated(b) - threadUpdated(a)).slice(0, 8)
+    .map((k) => ({ name: state.names[k] || fmtPhone(k), phone: k, recent: true }));
   const seen = new Set(recent.map((r) => r.phone));
   let list = recent.concat((contacts || []).filter((c) => !seen.has(c.phone)));
-  const qn2 = qn.replace(/^(\+98|0098|98)/, '0');
   if (q) list = list.filter((c) => c.name.includes(q) || (/^\+?\d+$/.test(qn) && (c.phone.includes(qn) || c.phone.includes(qn2))));
   $('#contacts-label').textContent = q ? 'نتایج' : (recent.length ? 'اخیر و مخاطبین' : 'مخاطبین');
   $('#contacts-label').hidden = !list.length;
   $('#contacts').innerHTML = list.slice(0, 300).map((c) => `
-    <li><button class="row" data-phone="${c.phone}">${avatarHtml(c.phone)}
+    <li><button class="row" data-phone="${esc(c.phone)}">${avatarHtml(c.phone)}
       <div class="row__main"><div class="row__title">${highlight(c.name, q)}</div>
-      <div class="row__sub"><bdi dir="ltr">${fmtPhone(c.phone)}</bdi>${c.recent ? '، گفتگوی اخیر' : ''}</div></div></button></li>`).join('');
+      <div class="row__sub">${fmtPhone(c.phone)}${c.recent ? '، گفتگوی اخیر' : ''}</div></div></button></li>`).join('');
 }
 $('#contacts').addEventListener('click', (e) => {
   const b = e.target.closest('[data-phone]');
   if (b) replace('thread', { phone: b.dataset.phone });
 });
 
-function updateNew() {
+function newTarget() {
   const raw = $('#to').value.trim();
   const p = normPhone(raw);
+  if (p) return p;
+  const d = toEnDigits(raw).replace(/[\s\-()+]/g, '');
+  return /^\d{3,15}$/.test(d) && perm.send ? d : null;
+}
+function updateNew() {
+  const raw = $('#to').value.trim();
+  const p = newTarget();
   const digits = toEnDigits(raw).replace(/[\s\-+()]/g, '');
   $('#to-direct').hidden = !p;
   if (p) $('#to-direct-num').textContent = fmtPhone(p);
   const err = $('#to-error');
-  err.hidden = !(digits.length >= 10 && /^\d+$/.test(digits) && !p);
+  err.hidden = !!p || !(digits.length >= 10 && /^\d+$/.test(digits));
   err.textContent = 'شماره موبایل معتبر نیست (مثال: ۰۹۱۲۱۲۳۴۵۶۷)';
   renderContacts();
 }
 $('#to').addEventListener('input', updateNew);
 $('#to').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { const p = normPhone($('#to').value); if (p) replace('thread', { phone: p }); }
+  if (e.key === 'Enter') { const p = newTarget(); if (p) replace('thread', { phone: p }); }
 });
 $('#to-direct').addEventListener('click', () => {
-  const p = normPhone($('#to').value);
+  const p = newTarget();
   if (p) replace('thread', { phone: p });
 });
 
@@ -628,7 +847,34 @@ function openSettings() {
   for (const [sel, k] of Object.entries(SET_FIELDS)) $(sel).value = state.settings[k] || '';
   $('#set-bearer').checked = !!state.settings.bearer;
   $('#set-key').type = 'password';
+  renderLinesSettings();
 }
+function renderLinesSettings() {
+  const rows = sims.map((s) => {
+    const l = 'sim:' + s.subId;
+    return `<div class="line-row">${lineBadge(l)}<div class="line-row__main"><div class="line-row__title">${lineName(l)}</div>
+      <div class="line-row__sub">${esc(s.carrier || 'سیم‌کارت')}</div></div><span class="line-row__state on">فعال</span></div>`;
+  });
+  if (native && !perm.send) {
+    rows.push(`<div class="line-row"><span class="lb lb--sim1">۱</span><div class="line-row__main"><div class="line-row__title">سیم‌کارت‌ها</div>
+      <div class="line-row__sub">دسترسی داده نشده</div></div><span class="line-row__state off">غیرفعال</span></div>`);
+  }
+  rows.push(`<div class="line-row">${lineBadge('api')}<div class="line-row__main"><div class="line-row__title">خط API نواتل</div>
+    <div class="line-row__sub">${apiConfigured() ? fmtPhone(state.settings.src) : 'کلید و قالب را در پایین وارد کنید'}</div></div>
+    <span class="line-row__state ${apiConfigured() ? 'on' : 'off'}">${apiConfigured() ? 'فعال' : 'تنظیم نشده'}</span></div>`);
+  $('#lines-list').innerHTML = rows.join('');
+  $('#perm-box').hidden = !native || (perm.sms && perm.send);
+  $('#default-line').innerHTML = allLines().map((l) =>
+    `<button class="chip ${state.settings.defaultLine === l ? 'is-on' : ''}" data-dl="${l}" type="button">${lineBadge(l)} ${lineName(l)}</button>`).join('');
+}
+$('#default-line').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dl]');
+  if (!b) return;
+  state.settings.defaultLine = b.dataset.dl;
+  save();
+  renderLinesSettings();
+});
+$('#perm-btn').addEventListener('click', requestPerms);
 for (const [sel, k] of Object.entries(SET_FIELDS)) {
   $(sel).addEventListener('input', (e) => {
     let v = e.target.value;
@@ -637,6 +883,8 @@ for (const [sel, k] of Object.entries(SET_FIELDS)) {
     if (k === 'apiKey') v = v.trim();
     state.settings[k] = v;
     save();
+    clearTimeout(renderLinesSettings._t);
+    renderLinesSettings._t = setTimeout(renderLinesSettings, 400);
   });
 }
 $('#set-bearer').addEventListener('change', (e) => { state.settings.bearer = e.target.checked; save(); });
@@ -645,17 +893,31 @@ $('#toggle-key').addEventListener('click', () => {
   i.type = i.type === 'password' ? 'text' : 'password';
 });
 $('#clear-all').addEventListener('click', async () => {
-  const ok = await confirmDialog({ title: 'حذف همه گفتگوها؟', text: 'تمام پیام‌های ذخیره‌شده روی این گوشی پاک می‌شود. این کار برگشت‌پذیر نیست.', ok: 'حذف همه', danger: true });
+  const ok = await confirmDialog({
+    title: 'حذف همه گفتگوهای اپ؟',
+    text: 'پیام‌های خط API و پیش‌نویس‌ها پاک می‌شود. پیامک‌های سیم‌کارت در گوشی باقی می‌مانند.',
+    ok: 'حذف همه', danger: true,
+  });
   if (!ok) return;
   state.threads = {};
+  state.simOut = state.simOut.filter((m) => m.status === 'sending');
   save(true);
-  snack('همه گفتگوها حذف شد');
+  snack('حذف شد');
 });
 
 // ---------------------------------------------------------------- start
-// پیام‌هایی که هنگام بسته‌شدن اپ در حال ارسال بودند، ناموفق علامت می‌خورند
 for (const t of Object.values(state.threads)) {
   for (const m of t.messages) if (m.status === 'sending') { m.status = 'failed'; m.error = 'ارسال قطع شد'; }
 }
+for (const m of state.simOut) if (m.status === 'sending') m.status = 'sent'; // نتیجه نهایی با بارگذاری پایگاه گوشی مشخص می‌شود
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) save(true);
+  else refreshLines();
+});
 renderList();
-if (!isConfigured() && !Object.keys(state.threads).length) setTimeout(() => go('settings'), 350);
+refreshLines().then(() => {
+  if (native && !perm.sms && !localStorage.getItem('nsms.asked')) {
+    try { localStorage.setItem('nsms.asked', '1'); } catch (e) { /* ignore */ }
+    requestPerms();
+  }
+});

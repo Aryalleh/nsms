@@ -3,8 +3,22 @@ package ir.nsms.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.telephony.SmsManager;
+import android.telephony.SubscriptionInfo;
+import android.telephony.SubscriptionManager;
+import android.app.PendingIntent;
+import java.util.ArrayList;
+import java.util.List;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
@@ -38,6 +52,14 @@ public class MainActivity extends Activity {
 
     private static final String API_URL = "https://navaphone.com/sms/api/v2/send/pattern";
     private static final int REQ_CONTACTS = 7;
+    private static final int REQ_SMS = 8;
+    private static final Uri SMS_URI = Uri.parse("content://sms");
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private int pendingPermsCb = -1;
+    private int sendSeq = 0;
+    private boolean started = false;
+    private ContentObserver smsObserver;
 
     private WebView web;
     private int pendingContactsCb = -1;
@@ -67,6 +89,77 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "NsmsNative");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
+        registerSmsObserver();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (started) web.evaluateJavascript("window.__nsms && window.__nsms.resumed()", null);
+        started = true;
+        registerSmsObserver();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (smsObserver != null) getContentResolver().unregisterContentObserver(smsObserver);
+        super.onDestroy();
+    }
+
+    private boolean granted(String p) {
+        return Build.VERSION.SDK_INT < 23 || checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** با هر تغییر در پایگاه پیامک گوشی (پیامک جدید، ارسال شده) رابط کاربری به‌روز می‌شود. */
+    private void registerSmsObserver() {
+        if (smsObserver != null || !granted(Manifest.permission.READ_SMS)) return;
+        final Runnable notifyJs = new Runnable() {
+            @Override
+            public void run() {
+                web.evaluateJavascript("window.__nsms && window.__nsms.smsChanged()", null);
+            }
+        };
+        smsObserver = new ContentObserver(main) {
+            @Override
+            public void onChange(boolean selfChange) {
+                main.removeCallbacks(notifyJs);
+                main.postDelayed(notifyJs, 700);
+            }
+        };
+        try {
+            getContentResolver().registerContentObserver(SMS_URI, true, smsObserver);
+        } catch (Exception e) {
+            smsObserver = null;
+        }
+    }
+
+    private String simInfoJson() {
+        try {
+            JSONObject perm = new JSONObject()
+                    .put("sms", granted(Manifest.permission.READ_SMS))
+                    .put("send", granted(Manifest.permission.SEND_SMS))
+                    .put("phone", granted(Manifest.permission.READ_PHONE_STATE))
+                    .put("contacts", granted(Manifest.permission.READ_CONTACTS));
+            JSONArray sims = new JSONArray();
+            if (Build.VERSION.SDK_INT >= 22 && granted(Manifest.permission.READ_PHONE_STATE)) {
+                try {
+                    List<SubscriptionInfo> list = SubscriptionManager.from(this).getActiveSubscriptionInfoList();
+                    if (list != null) {
+                        for (SubscriptionInfo si : list) {
+                            CharSequence carrier = si.getCarrierName();
+                            if (carrier == null || carrier.length() == 0) carrier = si.getDisplayName();
+                            sims.put(new JSONObject()
+                                    .put("subId", si.getSubscriptionId())
+                                    .put("slot", si.getSimSlotIndex())
+                                    .put("carrier", carrier == null ? "" : carrier.toString()));
+                        }
+                    }
+                } catch (Exception ignored) { }
+            }
+            return new JSONObject().put("perm", perm).put("sims", sims).toString();
+        } catch (Exception e) {
+            return "{}";
+        }
     }
 
     @Override
@@ -153,6 +246,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == REQ_SMS) {
+            registerSmsObserver();
+            if (pendingPermsCb >= 0) resolve(pendingPermsCb, simInfoJson());
+            pendingPermsCb = -1;
+            return;
+        }
         if (code != REQ_CONTACTS || pendingContactsCb < 0) return;
         int id = pendingContactsCb;
         pendingContactsCb = -1;
@@ -203,6 +302,130 @@ public class MainActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS);
                     } else {
                         resolve(id, "{\"denied\":true}");
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void simInfo(final int id) {
+            resolve(id, simInfoJson());
+        }
+
+        @JavascriptInterface
+        public void requestPerms(final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (Build.VERSION.SDK_INT < 23) { resolve(id, simInfoJson()); return; }
+                    pendingPermsCb = id;
+                    requestPermissions(new String[]{
+                            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS,
+                            Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS}, REQ_SMS);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openAppSettings() {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null)));
+            } catch (Exception ignored) { }
+        }
+
+        /** خواندن آخرین پیامک‌های گوشی (ورودی و خروجی هر دو سیم‌کارت) */
+        @JavascriptInterface
+        public void loadSms(final int limit, final int id) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    JSONArray list = new JSONArray();
+                    Cursor c = null;
+                    try {
+                        if (granted(Manifest.permission.READ_SMS)) {
+                            c = getContentResolver().query(SMS_URI, null, null, null, "date DESC");
+                        }
+                        if (c != null) {
+                            int iId = c.getColumnIndex("_id"), iAddr = c.getColumnIndex("address"),
+                                    iBody = c.getColumnIndex("body"), iDate = c.getColumnIndex("date"),
+                                    iType = c.getColumnIndex("type"), iSub = c.getColumnIndex("sub_id");
+                            if (iSub < 0) iSub = c.getColumnIndex("subscription_id");
+                            if (iSub < 0) iSub = c.getColumnIndex("sim_id");
+                            int iSlot = c.getColumnIndex("phone_id");
+                            if (iSlot < 0) iSlot = c.getColumnIndex("sim_slot");
+                            int n = 0;
+                            while (c.moveToNext() && n++ < limit) {
+                                String addr = c.getString(iAddr);
+                                if (addr == null || addr.isEmpty()) continue;
+                                JSONObject o = new JSONObject()
+                                        .put("id", c.getLong(iId))
+                                        .put("addr", addr)
+                                        .put("body", c.getString(iBody))
+                                        .put("ts", c.getLong(iDate))
+                                        .put("type", c.getInt(iType))
+                                        .put("sub", iSub >= 0 ? c.getInt(iSub) : -1)
+                                        .put("slot", iSlot >= 0 ? c.getInt(iSlot) : -1);
+                                list.put(o);
+                            }
+                        }
+                        resolve(id, new JSONObject().put("list", list).toString());
+                    } catch (Exception e) {
+                        resolve(id, "{\"list\":[],\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+                    } finally {
+                        if (c != null) c.close();
+                    }
+                }
+            }).start();
+        }
+
+        /** ارسال پیامک با سیم‌کارت مشخص؛ نتیجه پس از تأیید شبکه برگردانده می‌شود */
+        @JavascriptInterface
+        public void sendSim(final int subId, final String dest, final String text, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!granted(Manifest.permission.SEND_SMS)) { resolve(id, "{\"ok\":false,\"code\":-101}"); return; }
+                    try {
+                        SmsManager sm = (subId >= 0 && Build.VERSION.SDK_INT >= 22)
+                                ? SmsManager.getSmsManagerForSubscriptionId(subId) : SmsManager.getDefault();
+                        final ArrayList<String> parts = sm.divideMessage(text);
+                        final String action = getPackageName() + ".SMS_SENT." + (++sendSeq) + "." + System.currentTimeMillis();
+                        final int[] state = {parts.size(), 0, 0}; // remaining, firstError, done
+                        final BroadcastReceiver[] holder = new BroadcastReceiver[1];
+                        final Runnable timeout = new Runnable() {
+                            @Override
+                            public void run() {
+                                if (state[2] == 1) return;
+                                state[2] = 1;
+                                try { unregisterReceiver(holder[0]); } catch (Exception ignored) { }
+                                resolve(id, "{\"ok\":false,\"code\":-100}");
+                            }
+                        };
+                        holder[0] = new BroadcastReceiver() {
+                            @Override
+                            public void onReceive(Context ctx, Intent intent) {
+                                int rc = getResultCode();
+                                if (rc != Activity.RESULT_OK && state[1] == 0) state[1] = rc;
+                                if (--state[0] > 0 || state[2] == 1) return;
+                                state[2] = 1;
+                                main.removeCallbacks(timeout);
+                                try { unregisterReceiver(this); } catch (Exception ignored) { }
+                                resolve(id, state[1] == 0 ? "{\"ok\":true}" : "{\"ok\":false,\"code\":" + state[1] + "}");
+                            }
+                        };
+                        registerReceiver(holder[0], new IntentFilter(action));
+                        ArrayList<PendingIntent> sent = new ArrayList<>();
+                        for (int i = 0; i < parts.size(); i++) {
+                            Intent in = new Intent(action).setPackage(getPackageName());
+                            sent.add(PendingIntent.getBroadcast(MainActivity.this, (sendSeq << 8) + i, in,
+                                    PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE));
+                        }
+                        main.postDelayed(timeout, 90000);
+                        if (parts.size() > 1) sm.sendMultipartTextMessage(dest, null, parts, sent, null);
+                        else sm.sendTextMessage(dest, null, text, sent.get(0), null);
+                    } catch (Exception e) {
+                        resolve(id, "{\"ok\":false,\"code\":0,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
                     }
                 }
             });
