@@ -63,3 +63,20 @@ npm start                 # یا: node server.js
 | 1006 | قبلاً برای این شماره کد OTP ارسال شده |
 | 1007 | قالب وجود ندارد |
 | 500 | خطای سرور |
+
+## اپ اندروید (APK)
+
+فایل نصبی آماده: [`dist/nsms.apk`](dist/nsms.apk) (اندروید ۵ به بالا)
+
+این اپ مستقل است و بدون سرور مستقیماً به وب‌سرویس نواتل وصل می‌شود. کلید API را
+داخل خود اپ وارد کنید؛ کلید، شماره مبدا، شناسه قالب و اسم متغیرها روی گوشی ذخیره می‌شوند.
+
+ساخت دوباره APK (بدون Gradle و Android Studio):
+
+```bash
+sudo apt-get install -y openjdk-17-jdk aapt dalvik-exchange zipalign apksigner android-sdk-platform-23
+./android/build.sh        # خروجی: android/build/nsms.apk
+```
+
+> `android/nsms.keystore` یک کلید امضای آزمایشی با رمز `nsms1234` است تا نسخه‌های بعدی
+> روی نسخه قبلی نصب شوند. برای انتشار عمومی کلید اختصاصی بسازید.
