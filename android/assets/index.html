@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>پیام‌ها</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ===================== لیست گفتگوها ===================== -->
+<section class="screen" id="scr-list">
+  <header class="appbar appbar--large">
+    <h1 class="appbar__title">پیام‌ها</h1>
+    <button class="icon-btn" data-go="settings" aria-label="تنظیمات">
+      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
+  </header>
+
+  <div class="search">
+    <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+    <input id="search" type="search" placeholder="جستجو در گفتگوها" autocomplete="off">
+  </div>
+
+  <button class="banner" id="setup-banner" data-go="settings" hidden>
+    <span class="banner__icon">!</span>
+    <span><b>اتصال به پنل تنظیم نشده</b><br><small>برای ارسال پیامک، کلید API و قالب را وارد کنید</small></span>
+  </button>
+
+  <main class="scroll" id="list-scroll">
+    <ul class="threads" id="threads"></ul>
+    <div class="empty" id="threads-empty" hidden>
+      <svg viewBox="0 0 120 120" class="empty__art"><circle cx="60" cy="60" r="56" class="a1"/><rect x="28" y="38" width="64" height="40" rx="12" class="a2"/><path d="M42 78l-4 14 18-14z" class="a2"/><circle cx="46" cy="58" r="4" class="a3"/><circle cx="60" cy="58" r="4" class="a3"/><circle cx="74" cy="58" r="4" class="a3"/></svg>
+      <p class="empty__title">هنوز گفتگویی ندارید</p>
+      <p class="empty__text">با دکمه «شروع گفتگو» اولین پیامک را بفرستید.</p>
+    </div>
+  </main>
+
+  <button class="fab" id="fab" data-go="new">
+    <svg viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5-4-4L4 16v4zm12-16.5 4 4 1.5-1.5a1.4 1.4 0 0 0 0-2l-2-2a1.4 1.4 0 0 0-2 0z"/></svg>
+    <span class="fab__label">شروع گفتگو</span>
+  </button>
+</section>
+
+<!-- ===================== گفتگو ===================== -->
+<section class="screen" id="scr-thread" hidden>
+  <header class="appbar">
+    <button class="icon-btn" data-back aria-label="بازگشت">
+      <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
+    </button>
+    <div class="avatar avatar--sm" id="th-avatar"></div>
+    <div class="appbar__who">
+      <div class="appbar__name" id="th-name"></div>
+      <div class="appbar__sub" id="th-sub"></div>
+    </div>
+    <button class="icon-btn" id="th-menu" aria-label="گزینه‌ها">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+    </button>
+  </header>
+
+  <main class="scroll messages" id="messages"></main>
+
+  <footer class="composer">
+    <div class="composer__field">
+      <textarea id="composer" rows="1" placeholder="پیامک"></textarea>
+      <div class="composer__count" id="counter"></div>
+    </div>
+    <button class="send-btn" id="send" aria-label="ارسال" disabled>
+      <svg viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 2.5 2.5 7z" transform="matrix(-1 0 0 1 24 0)"/></svg>
+    </button>
+  </footer>
+</section>
+
+<!-- ===================== گفتگوی جدید ===================== -->
+<section class="screen" id="scr-new" hidden>
+  <header class="appbar">
+    <button class="icon-btn" data-back aria-label="بازگشت">
+      <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
+    </button>
+    <h2 class="appbar__title appbar__title--sm">گفتگوی جدید</h2>
+  </header>
+  <div class="to-field">
+    <label for="to">به:</label>
+    <input id="to" type="text" placeholder="نام یا شماره موبایل" autocomplete="off">
+  </div>
+  <main class="scroll" id="new-scroll">
+    <button class="row row--action" id="to-direct" hidden>
+      <div class="avatar avatar--icon"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></div>
+      <div class="row__main"><div class="row__title">ارسال به <bdi dir="ltr" id="to-direct-num"></bdi></div></div>
+    </button>
+    <div class="hint-err" id="to-error" hidden></div>
+    <div class="section-label" id="contacts-label">مخاطبین</div>
+    <ul class="contacts" id="contacts"></ul>
+    <div class="contacts-perm" id="contacts-perm" hidden>
+      <p>برای انتخاب از مخاطبین گوشی، دسترسی لازم است.</p>
+      <button class="btn btn--tonal" id="contacts-allow">اجازه دسترسی به مخاطبین</button>
+    </div>
+  </main>
+</section>
+
+<!-- ===================== تنظیمات ===================== -->
+<section class="screen" id="scr-settings" hidden>
+  <header class="appbar">
+    <button class="icon-btn" data-back aria-label="بازگشت">
+      <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
+    </button>
+    <h2 class="appbar__title appbar__title--sm">تنظیمات</h2>
+  </header>
+  <main class="scroll settings">
+    <div class="card">
+      <div class="card__title">اتصال به پنل</div>
+      <label class="field">
+        <span>کلید API</span>
+        <div class="field__wrap">
+          <input id="set-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="API Key">
+          <button class="icon-btn icon-btn--sm" id="toggle-key" type="button" aria-label="نمایش کلید">
+            <svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+          </button>
+        </div>
+      </label>
+      <label class="switch-row">
+        <span><b>پیشوند Bearer</b><small>اگر پنل خطای احراز هویت داد، روشن کنید</small></span>
+        <input type="checkbox" id="set-bearer" class="switch">
+      </label>
+      <label class="field">
+        <span>شماره فرستنده (خط پنل)</span>
+        <input id="set-src" type="tel" dir="ltr" inputmode="numeric" placeholder="982182800000">
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="card__title">قالب پیامک</div>
+      <div class="callout">
+        وب‌سرویس نواتل فقط با «قالب» پیامک می‌فرستد. در پنل، بخش ویژه برنامه‌نویسان، یک قالب با متن
+        <code dir="ltr">#text#</code>
+        بسازید تا هر متنی که اینجا می‌نویسید به‌جای آن قرار بگیرد.
+      </div>
+      <label class="field">
+        <span>شناسه قالب</span>
+        <input id="set-template" type="tel" dir="ltr" inputmode="numeric" placeholder="9999">
+      </label>
+      <label class="field">
+        <span>نام متغیر متن</span>
+        <input id="set-param" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="text">
+      </label>
+    </div>
+
+    <div class="card">
+      <div class="card__title">داده‌ها</div>
+      <button class="row row--danger" id="clear-all">
+        <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
+      </button>
+    </div>
+    <p class="version">نسخه ۲٫۰</p>
+  </main>
+</section>
+
+<!-- ===================== شیت و دیالوگ ===================== -->
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" hidden></div>
+<div class="dialog" id="dialog" hidden></div>
+<div class="snackbar" id="snackbar" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

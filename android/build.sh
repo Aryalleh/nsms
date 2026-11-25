@@ -12,7 +12,7 @@ KEYSTORE=${KEYSTORE:-nsms.keystore}
 rm -rf "$OUT" && mkdir -p "$OUT/gen" "$OUT/classes"
 
 echo "==> aapt: منابع"
-aapt package -f -m -J "$OUT/gen" -M AndroidManifest.xml -S res -I "$ANDROID_JAR"
+aapt package -f -m -J "$OUT/gen" -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR"
 
 echo "==> javac"
 javac -encoding UTF-8 --release 8 -Xlint:-options -nowarn \
@@ -23,7 +23,7 @@ echo "==> dx: classes.dex"
 "$DX" --dex --min-sdk-version=21 --output="$OUT/classes.dex" "$OUT/classes"
 
 echo "==> بسته‌بندی APK"
-aapt package -f -M AndroidManifest.xml -S res -I "$ANDROID_JAR" -F "$OUT/unsigned.apk"
+aapt package -f -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR" -F "$OUT/unsigned.apk"
 (cd "$OUT" && aapt add unsigned.apk classes.dex >/dev/null)
 zipalign -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
