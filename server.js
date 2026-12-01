@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Aryalleh (https://github.com/Aryalleh)
+// Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 // اپ ساده ارسال پیامک با وب‌سرویس نواتل — بدون وابستگی خارجی (Node.js 18+)
 const http = require('http');
 const fs = require('fs');
