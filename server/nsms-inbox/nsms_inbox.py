@@ -83,6 +83,22 @@ def _jwt_exp(token):
         return None
 
 
+def _token_from_login(raw):
+    """nlogin answers with the bare JWT as text, a JSON string, or {"data": "<jwt>", "status": 200}."""
+    text = raw.decode("utf-8", "replace").strip()
+    try:
+        j = json.loads(text)
+    except ValueError:
+        j = text
+    if isinstance(j, dict):
+        if j.get("status") not in (None, 200):
+            return None
+        j = j.get("data")
+    if isinstance(j, str) and j.count(".") == 2 and j.startswith("eyJ") and " " not in j:
+        return j
+    return None
+
+
 def _is_auth_failure(http, raw):
     if http in (401, 403):
         return True
@@ -113,13 +129,10 @@ class Panel:
         self.last_login = time.time()
         http, raw = _post("/api/v2/nlogin", "ipbx", "nlogin",
                           {"username": self.username, "password": self.password}, with_token=False)
-        try:
-            j = json.loads(raw)
-        except ValueError:
-            j = {}
-        token = j.get("data") if isinstance(j, dict) else None
-        if http != 200 or not isinstance(token, str) or not token or (j.get("status") not in (None, 200)):
-            log.warning("panel login failed: HTTP %s %s", http, raw[:200])
+        token = _token_from_login(raw) if http == 200 else None
+        if not token:
+            # never log the body: on success it is the token itself
+            log.warning("panel login failed: HTTP %s (%d bytes)", http, len(raw))
             raise PanelError(502, "panel login failed (check NAVATEL_USERNAME / NAVATEL_PASSWORD)")
         self.token = token
         tmp = self.token_file + ".tmp"
