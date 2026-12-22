@@ -47,7 +47,9 @@ const state = (() => {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* ignore */ }
   if (!s || !s.threads) s = { threads: {}, names: {} };
-  s.settings = Object.assign({ apiKey: '', bearer: false, src: '', templateId: '', param: 'text', defaultLine: '' }, s.settings);
+  s.settings = Object.assign({ apiKey: '', bearer: false, src: '', templateId: '', param: 'text', defaultLine: '', token: '', svcUrl: 'https://eu-1.mfadem.ir/nsms', svcKey: '', bg: true }, s.settings);
+  s.apiIn = s.apiIn || {};     // پیامک‌های دریافتی خط API از پنل نواتل، بر اساس ulid
+  s.apiHidden = s.apiHidden || {}; // ulid پیامک‌های دریافتی که کاربر حذف کرده
   s.names = s.names || {};
   s.lineOf = s.lineOf || {};   // خط انتخاب‌شده برای هر گفتگو
   s.simOut = s.simOut || [];   // پیامک‌های سیم‌کارتی که هنوز در پایگاه پیامک گوشی دیده نشده‌اند
@@ -189,13 +191,15 @@ function getThread(key) {
   if (!state.threads[key]) state.threads[key] = { phone: key, messages: [], draft: '', updated: Date.now() };
   return state.threads[key];
 }
+const apiInOf = (key) => Object.values(state.apiIn).filter((m) => m.key === key);
 function messagesOf(key) {
   const t = state.threads[key];
-  return [].concat(t ? t.messages : [], simMsgs[key] || [], state.simOut.filter((m) => m.key === key))
+  return [].concat(t ? t.messages : [], simMsgs[key] || [], state.simOut.filter((m) => m.key === key), apiInOf(key))
     .sort((a, b) => a.ts - b.ts);
 }
 function allKeys() {
   const keys = new Set(Object.keys(simMsgs));
+  for (const m of Object.values(state.apiIn)) keys.add(m.key);
   for (const t of Object.values(state.threads)) if (t.messages.length || t.draft) keys.add(t.phone);
   for (const m of state.simOut) keys.add(m.key);
   return [...keys];
@@ -217,7 +221,17 @@ window.__nsms = {
   },
   back() { return goBack() ? 'true' : 'false'; },
   smsChanged() { loadSms(); },
-  resumed() { refreshLines(); },
+  resumed() { refreshLines(); fetchInbox(false); },
+  open(key) {
+    closeOverlays();
+    fetchInbox(false);
+    const top = topScreen();
+    if (top === 'thread' && current === key) return;
+    if (top === 'thread') saveDraft();
+    while (stack.length > 1) stack.pop();
+    if (top !== 'list') show(stack[0], 'back');
+    go('thread', { phone: key });
+  },
 };
 function callNative(method, ...args) {
   return new Promise((resolve) => {
@@ -319,6 +333,112 @@ async function simSend(line, dest, text) {
   if (r.ok) return { ok: true };
   return { ok: false, code: r.code, message: SIM_CODES[r.code] || r.error || 'ارسال با سیم‌کارت ناموفق بود' };
 }
+
+// ---------------------------------------------------------------- API inbox (پیامک‌های دریافتی خط API)
+// وب‌سرویس نواتل دریافت ندارد؛ همان درخواست صفحه «گزارش دریافت» پنل cp.navatel.ir استفاده می‌شود.
+const INBOX_PAGE = 100;
+const INBOX_FIRST_DAYS = 30;
+let inboxBusy = false;
+let inboxStatus = '';
+
+// اگر سرویس تنظیم شده باشد از سرویس (توکن خودکار)، وگرنه مستقیم با توکن پنل
+function inboxMode() {
+  const s = state.settings;
+  if ((s.svcKey || '').trim() && /^https?:\/\//.test((s.svcUrl || '').trim())) return 'service';
+  if ((s.token || '').trim()) return 'token';
+  return '';
+}
+function inboxCall(body) {
+  const s = state.settings;
+  return inboxMode() === 'service'
+    ? callNative('inboxService', s.svcUrl.trim(), s.svcKey.trim(), body)
+    : callNative('inbox', body, s.token.trim());
+}
+
+/** تنظیمات دریافت پس‌زمینه برای InboxJob (اندروید) */
+function syncInboxConfig() {
+  if (!native || !native.setInboxConfig) return;
+  const s = state.settings, mode = inboxMode();
+  native.setInboxConfig(JSON.stringify({
+    enabled: !!(s.bg && mode), mode,
+    svcUrl: (s.svcUrl || '').trim(), svcKey: (s.svcKey || '').trim(), token: (s.token || '').trim(),
+    src: toEnDigits(s.src || ''),
+  }));
+}
+async function askNotifPerm() {
+  if (!native || !native.requestNotifPerm) return true;
+  const r = await callNative('requestNotifPerm');
+  if (!r.granted) snack('اجازه اعلان داده نشد؛ از تنظیمات اپ فعالش کنید');
+  return r.granted;
+}
+
+async function fetchInbox(manual) {
+  const mode = inboxMode();
+  if (!native || !mode || inboxBusy) {
+    if (manual && !mode) snack('ابتدا کلید سرویس یا توکن پنل را وارد کنید');
+    return;
+  }
+  inboxBusy = true;
+  setInboxStatus('در حال دریافت…');
+  const now = Math.floor(Date.now() / 1000);
+  // از آخرین دریافت (با یک ساعت هم‌پوشانی) یا ۳۰ روز گذشته
+  const from = state.inboxSince ? state.inboxSince - 3600 : now - INBOX_FIRST_DAYS * 86400;
+  const src = toEnDigits(state.settings.src);
+  let offset = 0, added = 0, error = '';
+  const newIds = [];
+  try {
+    for (;;) {
+      const body = JSON.stringify({ limit: INBOX_PAGE, offset, from_timestamp: from, to_timestamp: now });
+      const r = await inboxCall(body);
+      if (r.error) { error = 'اتصال برقرار نشد'; break; }
+      if (r.http === 401 || r.http === 403) {
+        error = mode === 'service' ? 'کلید سرویس نامعتبر است' : 'توکن پنل منقضی یا نامعتبر است';
+        break;
+      }
+      let j = null;
+      try { j = JSON.parse(r.body); } catch (e) { /* ignore */ }
+      if (!j || r.http >= 400 || (j.status != null && Number(j.status) !== 200)) {
+        if (mode === 'service' && r.http === 502 && j && /login/.test(j.message || '')) error = 'سرویس نتوانست وارد پنل شود (نام کاربری/رمز سرور)';
+        else error = (j && j.message) || `خطای ${mode === 'service' ? 'سرویس' : 'پنل'} (HTTP ${r.http})`;
+        break;
+      }
+      const page = (j.data && j.data.messages) || [];
+      for (const m of page) {
+        if (!m.ulid || state.apiHidden[m.ulid] || state.apiIn[m.ulid]) continue;
+        if (src && m.phone && toEnDigits(m.phone) !== src) continue; // فقط پیامک‌های خط تنظیم‌شده
+        const key = keyOf(m.src_phone);
+        if (!key) continue;
+        state.apiIn[m.ulid] = {
+          id: 'i' + m.ulid, ulid: m.ulid, key, text: m.message || '',
+          ts: Date.parse(m.create_time) || Date.now(), dir: 'in', line: 'api', status: 'sent',
+        };
+        newIds.push(m.ulid);
+        added++;
+      }
+      offset += page.length;
+      if (!page.length || offset >= ((j.data && j.data.all_count) || 0)) break;
+    }
+  } finally {
+    inboxBusy = false;
+  }
+  if (!error) state.inboxSince = now;
+  if (newIds.length && native && native.inboxSeen) native.inboxSeen(JSON.stringify(newIds));
+  save();
+  setInboxStatus(error || `آخرین دریافت: ${fmtTime.format(Date.now())}`, !!error);
+  if (error && manual) snack(error);
+  else if (manual) snack(added ? `${toFaDigits(added)} پیامک جدید` : 'پیامک جدیدی نیست');
+  else if (added && topScreen() !== 'thread') snack(`${toFaDigits(added)} پیامک جدید در خط API`);
+  if (added) rerender();
+}
+
+function setInboxStatus(text, isError) {
+  inboxStatus = text;
+  const el = $('#inbox-status');
+  if (el) { el.textContent = text; el.style.color = isError ? 'var(--danger, #d33)' : ''; }
+}
+
+const INBOX_EVERY = 20e3;
+setInterval(() => { if (!document.hidden) fetchInbox(false); }, INBOX_EVERY);
 
 // ---------------------------------------------------------------- theme
 function applyTheme() {
@@ -469,7 +589,8 @@ function highlight(text, q) {
 }
 
 function renderFilter() {
-  const lines = allLines().filter((l) => l !== 'api' || apiConfigured() || Object.values(state.threads).some((t) => t.messages.length));
+  const lines = allLines().filter((l) => l !== 'api' || apiConfigured() || Object.values(state.threads).some((t) => t.messages.length) ||
+    Object.keys(state.apiIn).length > 0);
   const el = $('#line-filter');
   el.hidden = lines.length < 2;
   if (filter !== 'all' && !lines.includes(filter)) filter = 'all';
@@ -553,6 +674,7 @@ async function deleteThread(key) {
   delete state.threads[key];
   delete state.lineOf[key];
   state.simOut = state.simOut.filter((m) => m.key !== key);
+  for (const m of apiInOf(key)) { state.apiHidden[m.ulid] = 1; delete state.apiIn[m.ulid]; }
   save();
   if (current === key && !hasSys) goBack();
   rerender();
@@ -668,7 +790,10 @@ function msgMenu(m, failedTap) {
 }
 
 function deleteMsg(m) {
-  if (m.line === 'api') {
+  if (m.ulid) {
+    state.apiHidden[m.ulid] = 1;
+    delete state.apiIn[m.ulid];
+  } else if (m.line === 'api') {
     const t = state.threads[current];
     if (t) t.messages = t.messages.filter((x) => x !== m);
   } else state.simOut = state.simOut.filter((x) => x !== m);
@@ -845,11 +970,16 @@ $('#to-direct').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- settings
-const SET_FIELDS = { '#set-key': 'apiKey', '#set-src': 'src', '#set-template': 'templateId', '#set-param': 'param' };
+const SET_FIELDS = { '#set-key': 'apiKey', '#set-src': 'src', '#set-template': 'templateId', '#set-param': 'param', '#set-token': 'token',
+  '#set-svc-url': 'svcUrl', '#set-svc-key': 'svcKey' };
 function openSettings() {
   for (const [sel, k] of Object.entries(SET_FIELDS)) $(sel).value = state.settings[k] || '';
   $('#set-bearer').checked = !!state.settings.bearer;
   $('#set-key').type = 'password';
+  $('#set-token').type = 'password';
+  $('#set-svc-key').type = 'password';
+  $('#set-bg').checked = !!state.settings.bg;
+  setInboxStatus(inboxMode() ? (inboxStatus || 'برای دریافت لمس کنید') : 'تنظیم نشده', /توکن|خطا|اتصال|کلید|نتوانست/.test(inboxStatus));
   renderLinesSettings();
 }
 function renderLinesSettings() {
@@ -884,6 +1014,13 @@ for (const [sel, k] of Object.entries(SET_FIELDS)) {
     if (k === 'src' || k === 'templateId') v = toEnDigits(v).replace(/\D/g, '');
     if (k === 'param') v = v.replace(/#/g, '').trim();
     if (k === 'apiKey') v = v.trim();
+    if (k === 'svcUrl' || k === 'svcKey') { v = v.trim(); inboxStatus = ''; }
+    if (['svcUrl', 'svcKey', 'token', 'src'].includes(k)) { clearTimeout(syncInboxConfig._t); syncInboxConfig._t = setTimeout(syncInboxConfig, 800); }
+    if (k === 'token') {
+      v = v.trim().replace(/^accessToken=/, '').replace(/;.*$/, '');
+      state.inboxSince = 0;
+      inboxStatus = '';
+    }
     state.settings[k] = v;
     save();
     clearTimeout(renderLinesSettings._t);
@@ -891,6 +1028,21 @@ for (const [sel, k] of Object.entries(SET_FIELDS)) {
   });
 }
 $('#set-bearer').addEventListener('change', (e) => { state.settings.bearer = e.target.checked; save(); });
+$('#set-bg').addEventListener('change', async (e) => {
+  state.settings.bg = e.target.checked;
+  save();
+  if (e.target.checked) await askNotifPerm();
+  syncInboxConfig();
+});
+$('#toggle-svc-key').addEventListener('click', () => {
+  const i = $('#set-svc-key');
+  i.type = i.type === 'password' ? 'text' : 'password';
+});
+$('#toggle-token').addEventListener('click', () => {
+  const i = $('#set-token');
+  i.type = i.type === 'password' ? 'text' : 'password';
+});
+$('#inbox-now').addEventListener('click', () => fetchInbox(true));
 $('#toggle-key').addEventListener('click', () => {
   const i = $('#set-key');
   i.type = i.type === 'password' ? 'text' : 'password';
@@ -904,6 +1056,8 @@ $('#clear-all').addEventListener('click', async () => {
   if (!ok) return;
   state.threads = {};
   state.simOut = state.simOut.filter((m) => m.status === 'sending');
+  for (const u of Object.keys(state.apiIn)) state.apiHidden[u] = 1;
+  state.apiIn = {};
   save(true);
   snack('حذف شد');
 });
@@ -915,9 +1069,15 @@ for (const t of Object.values(state.threads)) {
 for (const m of state.simOut) if (m.status === 'sending') m.status = 'sent'; // نتیجه نهایی با بارگذاری پایگاه گوشی مشخص می‌شود
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) save(true);
-  else refreshLines();
+  else { refreshLines(); fetchInbox(false); }
 });
 renderList();
+fetchInbox(false);
+syncInboxConfig();
+if (native && native.notifAllowed && state.settings.bg && inboxMode() && !native.notifAllowed() && !localStorage.getItem('nsms.notifAsked')) {
+  try { localStorage.setItem('nsms.notifAsked', '1'); } catch (e) { /* ignore */ }
+  askNotifPerm();
+}
 refreshLines().then(() => {
   if (native && !perm.sms && !localStorage.getItem('nsms.asked')) {
     try { localStorage.setItem('nsms.asked', '1'); } catch (e) { /* ignore */ }

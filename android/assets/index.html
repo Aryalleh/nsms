@@ -147,6 +147,45 @@
     </div>
 
     <div class="card">
+      <div class="card__title">دریافت پیامک خط API</div>
+      <div class="callout">
+        وب‌سرویس نواتل دریافت ندارد. سرویس
+        <code dir="ltr">nsms-inbox</code>
+        روی سرور شما با نام کاربری و رمز پنل وارد می‌شود و هر وقت توکن پنل منقضی شد، خودش توکن تازه می‌گیرد.
+        آدرس سرویس و کلید آن (APP_KEY) را اینجا وارد کنید.
+      </div>
+      <label class="field">
+        <span>آدرس سرویس</span>
+        <input id="set-svc-url" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://eu-1.mfadem.ir/nsms">
+      </label>
+      <label class="field">
+        <span>کلید سرویس (APP_KEY)</span>
+        <div class="field__wrap">
+          <input id="set-svc-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="APP_KEY">
+          <button class="icon-btn icon-btn--sm" id="toggle-svc-key" type="button" aria-label="نمایش کلید">
+            <svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+          </button>
+        </div>
+      </label>
+      <label class="field">
+        <span>یا بدون سرویس: توکن پنل (accessToken)</span>
+        <div class="field__wrap">
+          <input id="set-token" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="accessToken">
+          <button class="icon-btn icon-btn--sm" id="toggle-token" type="button" aria-label="نمایش توکن">
+            <svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+          </button>
+        </div>
+      </label>
+      <label class="switch-row">
+        <span><b>دریافت در پس‌زمینه و اعلان</b><small>هر ۱۵ دقیقه (کمترین فاصله مجاز اندروید)، حتی وقتی اپ بسته است</small></span>
+        <input type="checkbox" id="set-bg" class="switch">
+      </label>
+      <button class="row" id="inbox-now" type="button">
+        <div class="row__main"><div class="row__title">دریافت پیامک‌ها</div><div class="row__sub" id="inbox-status">تنظیم نشده</div></div>
+      </button>
+    </div>
+
+    <div class="card">
       <div class="card__title">قالب پیامک</div>
       <div class="callout">
         وب‌سرویس نواتل فقط با «قالب» پیامک می‌فرستد. در پنل، بخش ویژه برنامه‌نویسان، یک قالب با متن
@@ -169,7 +208,7 @@
         <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
       </button>
     </div>
-    <p class="version">نسخه ۳٫۰</p>
+    <p class="version">نسخه ۳٫۳</p>
   </main>
 </section>
 

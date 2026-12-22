@@ -5,6 +5,7 @@ package ir.nsms.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.ClipData;
 import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
@@ -56,6 +57,12 @@ public class MainActivity extends Activity {
     private static final String API_URL = "https://navaphone.com/sms/api/v2/send/pattern";
     private static final int REQ_CONTACTS = 7;
     private static final int REQ_SMS = 8;
+    private static final int REQ_NOTIF = 9;
+    /** آیا اپ روی صفحه است؟ (در این حالت اعلان پس‌زمینه نشان داده نمی‌شود) */
+    static volatile boolean foreground = false;
+    private boolean pageReady = false;
+    private String pendingOpen = null;
+    private int pendingNotifCb = -1;
     private static final Uri SMS_URI = Uri.parse("content://sms");
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -88,7 +95,14 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !url.startsWith("file:///android_asset/");
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                deliverOpen();
+            }
         });
+        pendingOpen = getIntent() == null ? null : getIntent().getStringExtra("open");
         web.addJavascriptInterface(new Bridge(), "NsmsNative");
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -96,8 +110,27 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String key = intent == null ? null : intent.getStringExtra("open");
+        if (key != null) { pendingOpen = key; deliverOpen(); }
+    }
+
+    /** باز کردن گفتگوی اعلان لمس‌شده */
+    private void deliverOpen() {
+        if (!pageReady || pendingOpen == null) return;
+        String key = pendingOpen;
+        pendingOpen = null;
+        web.evaluateJavascript("window.__nsms && window.__nsms.open && window.__nsms.open(" + JSONObject.quote(key) + ")", null);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        foreground = true;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancelAll();
         if (started) web.evaluateJavascript("window.__nsms && window.__nsms.resumed()", null);
         started = true;
         registerSmsObserver();
@@ -134,6 +167,25 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             smsObserver = null;
         }
+    }
+
+    private boolean notifGranted() {
+        return Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** کلید گفتگو مثل keyOf در app.js: موبایل ایران به شکل 09xxxxxxxxx */
+    static String threadKey(String addr) {
+        String p = addr == null ? "" : addr.replaceAll("[\\s\\-()]", "");
+        if (p.startsWith("+")) p = p.substring(1);
+        if (p.startsWith("0098")) p = p.substring(2);
+        if (p.matches("98\\d{10}")) return "0" + p.substring(2);
+        if (p.matches("9\\d{9}")) return "0" + p;
+        return p;
+    }
+
+    static String prettyPhone(String key) {
+        String k = key.matches("09\\d{9}") ? key.substring(0, 4) + " " + key.substring(4, 7) + " " + key.substring(7) : key;
+        return "\u2066" + k + "\u2069";
     }
 
     private String simInfoJson() {
@@ -184,6 +236,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        foreground = false;
         web.evaluateJavascript("window.dispatchEvent(new Event('pagehide'))", null);
     }
 
@@ -249,6 +302,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == REQ_NOTIF) {
+            if (pendingNotifCb >= 0) resolve(pendingNotifCb, "{\"granted\":" + notifGranted() + "}");
+            pendingNotifCb = -1;
+            return;
+        }
         if (code == REQ_SMS) {
             registerSmsObserver();
             if (pendingPermsCb >= 0) resolve(pendingPermsCb, simInfoJson());
@@ -440,39 +498,127 @@ public class MainActivity extends Activity {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    HttpURLConnection conn = null;
-                    try {
-                        conn = (HttpURLConnection) new URL(API_URL).openConnection();
-                        conn.setRequestMethod("POST");
-                        conn.setConnectTimeout(15000);
-                        conn.setReadTimeout(25000);
-                        conn.setDoOutput(true);
-                        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                        conn.setRequestProperty("Accept", "application/json");
-                        conn.setRequestProperty("Authorization", auth);
-                        OutputStream os = conn.getOutputStream();
-                        os.write(body.getBytes("UTF-8"));
-                        os.close();
-
-                        int http = conn.getResponseCode();
-                        InputStream is = http < 400 ? conn.getInputStream() : conn.getErrorStream();
-                        String text = "";
-                        if (is != null) {
-                            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                            byte[] buf = new byte[4096];
-                            int n;
-                            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-                            is.close();
-                            text = bos.toString("UTF-8");
-                        }
-                        resolve(id, new JSONObject().put("http", http).put("body", text).toString());
-                    } catch (Exception e) {
-                        resolve(id, "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
-                    } finally {
-                        if (conn != null) conn.disconnect();
-                    }
+                    String[][] headers = {{"Authorization", auth}};
+                    resolve(id, postJson(API_URL, body, headers));
                 }
             }).start();
+        }
+
+        /**
+         * پیامک‌های دریافتی خط API از پنل نواتل (همان درخواستی که صفحه «گزارش دریافت» پنل می‌فرستد).
+         * body: {"limit","offset","from_timestamp","to_timestamp"}؛ احراز هویت با کوکی accessToken پنل.
+         * خروجی: {http, body} یا {error}
+         */
+        @JavascriptInterface
+        public void inbox(final String body, final String token, final int id) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    resolve(id, postJson(INBOX_URL, body, panelHeaders(token)));
+                }
+            }).start();
+        }
+
+        /**
+         * پیامک‌های دریافتی از سرویس nsms-inbox (server/nsms-inbox)؛ سرویس با نام کاربری و رمز پنل
+         * توکن تازه می‌گیرد. خروجی: {http, body} یا {error}
+         */
+        @JavascriptInterface
+        public void inboxService(final String baseUrl, final String key, final String body, final int id) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    String url = baseUrl.replaceAll("/+$", "") + "/inbox";
+                    if (!url.startsWith("https://") && !url.startsWith("http://")) {
+                        resolve(id, "{\"error\":\"bad url\"}");
+                        return;
+                    }
+                    String[][] headers = {{"Authorization", "Bearer " + key}};
+                    resolve(id, postJson(url, body, headers));
+                }
+            }).start();
+        }
+
+        /** تنظیمات دریافت پس‌زمینه: {enabled, mode, svcUrl, svcKey, token, src} */
+        @JavascriptInterface
+        public void setInboxConfig(String json) {
+            InboxJob.configure(MainActivity.this, json);
+        }
+
+        /** پیامک‌هایی که در خود اپ دریافت شدند دوباره اعلان نشوند */
+        @JavascriptInterface
+        public void inboxSeen(String ulidsJson) {
+            InboxJob.markSeen(MainActivity.this, ulidsJson);
+        }
+
+        @JavascriptInterface
+        public boolean notifAllowed() {
+            return notifGranted();
+        }
+
+        @JavascriptInterface
+        public void requestNotifPerm(final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    InboxJob.ensureChannel(MainActivity.this);
+                    if (notifGranted()) { resolve(id, "{\"granted\":true}"); return; }
+                    pendingNotifCb = id;
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF);
+                }
+            });
+        }
+    }
+
+    static final String PANEL_URL = "https://cp.navatel.ir";
+    static final String INBOX_URL = PANEL_URL + "/api/v2/job/inbounds";
+
+    /** هدرهایی که صفحه «گزارش دریافت» پنل می‌فرستد */
+    static String[][] panelHeaders(String token) {
+        return new String[][]{
+                {"Cookie", "accessToken=" + token},
+                {"x-api-method", "POST"},
+                {"x-api-service", "sms"},
+                {"x-api-timeout", "0"},
+                {"x-api-url", "job/inbounds"},
+                {"x-api-with", "true"},
+                {"Origin", PANEL_URL},
+                {"Referer", PANEL_URL + "/send/report-receive"},
+        };
+    }
+
+    /** POST JSON؛ خروجی: {http, body} یا {error} */
+    static String postJson(String url, String body, String[][] headers) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(25000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("Accept", "application/json");
+            for (String[] h : headers) conn.setRequestProperty(h[0], h[1]);
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+
+            int http = conn.getResponseCode();
+            InputStream is = http < 400 ? conn.getInputStream() : conn.getErrorStream();
+            String text = "";
+            if (is != null) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                is.close();
+                text = bos.toString("UTF-8");
+            }
+            return new JSONObject().put("http", http).put("body", text).toString();
+        } catch (Exception e) {
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 }
