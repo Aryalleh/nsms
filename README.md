@@ -111,7 +111,14 @@ systemctl daemon-reload && systemctl enable --now nsms-inbox
 curl https://your-host/nsms/health
 ```
 
-در تنظیمات اپ، «آدرس سرویس» (مثلاً `https://eu-1.mfadem.ir/nsms`) و «کلید سرویس» را وارد کنید.
+در تنظیمات اپ، «آدرس سرویس» (مثلاً `https://eu-1.mfadem.ir/nsms`) و «کلید سرویس» را وارد کنید؛
+یا یک نسخه شخصی بسازید که این‌ها از قبل داخلش باشد (فایل `android/assets/config.js` ساخته می‌شود و در مخزن نمی‌آید):
+
+```bash
+NSMS_SVC_URL=https://your-host/nsms NSMS_SVC_KEY=... NSMS_SRC=98xxxxxxxxxx ./android/build.sh
+```
+
+> نسخه شخصی کلید سرویس را دارد؛ آن را منتشر نکنید. `dist/nsms.apk` بدون کلید ساخته می‌شود.
 
 **۲. بدون سرویس:** مقدار کوکی `accessToken` را از مرورگر (DevTools ← Application ← Cookies) در فیلد «توکن پنل» بگذارید؛
 وقتی منقضی شد باید دوباره کپی شود.

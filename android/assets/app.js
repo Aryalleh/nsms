@@ -47,7 +47,14 @@ const state = (() => {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* ignore */ }
   if (!s || !s.threads) s = { threads: {}, names: {} };
-  s.settings = Object.assign({ apiKey: '', bearer: false, src: '', templateId: '', param: 'text', defaultLine: '', token: '', svcUrl: 'https://eu-1.mfadem.ir/nsms', svcKey: '', bg: true }, s.settings);
+  // پیش‌فرض‌های نسخه شخصی (assets/config.js که build.sh از روی NSMS_SVC_KEY و ... می‌سازد؛ در مخزن نیست)
+  const D = window.NSMS_DEFAULTS || {};
+  s.settings = Object.assign({ apiKey: '', bearer: false, src: D.src || '', templateId: '', param: 'text', defaultLine: '', token: '',
+    svcUrl: D.svcUrl || 'https://eu-1.mfadem.ir/nsms', svcKey: D.svcKey || '', bg: true }, s.settings);
+  // نصب روی نسخه قبلی: فیلدهای خالی را از پیش‌فرض‌های ساخت پر کن؛ و اگر کلید ساخت عوض شده، کلید ساخت قبلی را جایگزین کن
+  for (const k of ['svcUrl', 'svcKey', 'src']) if (D[k] && !s.settings[k]) s.settings[k] = D[k];
+  if (D.svcKey && s.settings.svcKey === s.builtKey) s.settings.svcKey = D.svcKey;
+  if (D.svcKey) s.builtKey = D.svcKey;
   s.apiIn = s.apiIn || {};     // پیامک‌های دریافتی خط API از پنل نواتل، بر اساس ulid
   s.apiHidden = s.apiHidden || {}; // ulid پیامک‌های دریافتی که کاربر حذف کرده
   s.names = s.names || {};
