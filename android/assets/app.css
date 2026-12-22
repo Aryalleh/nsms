@@ -367,14 +367,14 @@ html.dark .snackbar { background: #e7e9f2; color: #1b1e29; }
 @keyframes snack { from { transform: translateY(20px); opacity: 0; } }
 
 /* ---------- lines (SIM 1 / SIM 2 / API) ---------- */
-:root { --l-sim1: #0f8f7e; --l-sim2: #e07a12; --l-api: var(--primary); }
-html.dark { --l-sim1: #4fd1bd; --l-sim2: #ffab57; }
+:root { --l-sim1: #0f8f7e; --l-sim2: #e07a12; --l-api: var(--primary); --l-gw: #8e4bc9; }
+html.dark { --l-sim1: #4fd1bd; --l-sim2: #ffab57; --l-gw: #cba0f5; }
 .lb {
   display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 6px; font-size: 11px; font-weight: 700; line-height: 1;
   color: var(--surface); background: var(--lc, var(--l-api));
 }
-.lb--sim1 { --lc: var(--l-sim1); } .lb--sim2 { --lc: var(--l-sim2); } .lb--api { --lc: var(--l-api); font-size: 9.5px; }
+.lb--sim1 { --lc: var(--l-sim1); } .lb--sim2 { --lc: var(--l-sim2); } .lb--api { --lc: var(--l-api); font-size: 9.5px; } .lb--gw { --lc: var(--l-gw); }
 
 .chips { display: flex; gap: 8px; padding: 0 16px 8px; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; }
 .chips::-webkit-scrollbar { display: none; }
@@ -402,6 +402,8 @@ html.dark { --l-sim1: #4fd1bd; --l-sim2: #ffab57; }
 html.dark .msg.in .bubble { background: var(--surface-2); box-shadow: none; }
 .msg.out.line-sim1 .bubble { background: var(--l-sim1); }
 .msg.out.line-sim2 .bubble { background: var(--l-sim2); }
+.msg.out.line-gw .bubble { background: var(--l-gw); }
+html.dark .msg.out.line-gw .bubble { background: #6f3a9e; }
 html.dark .msg.out.line-sim1 .bubble { background: #127566; }
 html.dark .msg.out.line-sim2 .bubble { background: #a5560c; }
 .msg.out.is-failed .bubble { background: var(--danger-soft) !important; color: var(--text); }

@@ -7,21 +7,16 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.ClipData;
-import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
-import android.app.PendingIntent;
-import java.util.ArrayList;
 import java.util.List;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -67,7 +62,6 @@ public class MainActivity extends Activity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private int pendingPermsCb = -1;
-    private int sendSeq = 0;
     private boolean started = false;
     private ContentObserver smsObserver;
 
@@ -188,17 +182,25 @@ public class MainActivity extends Activity {
         return "\u2066" + k + "\u2069";
     }
 
-    private String simInfoJson() {
+    private String simInfoJson() { return simInfoJson(this); }
+
+    private static boolean has(Context ctx, String p) {
+        return Build.VERSION.SDK_INT < 23 || ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    static String simInfoJson(Context ctx) {
         try {
             JSONObject perm = new JSONObject()
-                    .put("sms", granted(Manifest.permission.READ_SMS))
-                    .put("send", granted(Manifest.permission.SEND_SMS))
-                    .put("phone", granted(Manifest.permission.READ_PHONE_STATE))
-                    .put("contacts", granted(Manifest.permission.READ_CONTACTS));
+                    .put("sms", has(ctx, Manifest.permission.READ_SMS))
+                    .put("send", has(ctx, Manifest.permission.SEND_SMS))
+                    .put("phone", has(ctx, Manifest.permission.READ_PHONE_STATE))
+                    .put("contacts", has(ctx, Manifest.permission.READ_CONTACTS));
             JSONArray sims = new JSONArray();
-            if (Build.VERSION.SDK_INT >= 22 && granted(Manifest.permission.READ_PHONE_STATE)) {
+            if (Build.VERSION.SDK_INT < 22) { // فهرست سیم‌کارت‌ها در این نسخه وجود ندارد
+                sims.put(new JSONObject().put("subId", -1).put("slot", 0).put("carrier", ""));
+            } else if (has(ctx, Manifest.permission.READ_PHONE_STATE)) {
                 try {
-                    List<SubscriptionInfo> list = SubscriptionManager.from(this).getActiveSubscriptionInfoList();
+                    List<SubscriptionInfo> list = SubscriptionManager.from(ctx).getActiveSubscriptionInfoList();
                     if (list != null) {
                         for (SubscriptionInfo si : list) {
                             CharSequence carrier = si.getCarrierName();
@@ -238,6 +240,12 @@ public class MainActivity extends Activity {
         super.onPause();
         foreground = false;
         web.evaluateJavascript("window.dispatchEvent(new Event('pagehide'))", null);
+    }
+
+    private boolean batteryFree() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
     }
 
     private boolean isDarkMode() {
@@ -443,53 +451,74 @@ public class MainActivity extends Activity {
         /** ارسال پیامک با سیم‌کارت مشخص؛ نتیجه پس از تأیید شبکه برگردانده می‌شود */
         @JavascriptInterface
         public void sendSim(final int subId, final String dest, final String text, final int id) {
-            runOnUiThread(new Runnable() {
+            if (!granted(Manifest.permission.SEND_SMS)) { resolve(id, "{\"ok\":false,\"code\":-101}"); return; }
+            SmsSender.send(MainActivity.this, subId, dest, text, new SmsSender.Callback() {
                 @Override
-                public void run() {
-                    if (!granted(Manifest.permission.SEND_SMS)) { resolve(id, "{\"ok\":false,\"code\":-101}"); return; }
-                    try {
-                        SmsManager sm = (subId >= 0 && Build.VERSION.SDK_INT >= 22)
-                                ? SmsManager.getSmsManagerForSubscriptionId(subId) : SmsManager.getDefault();
-                        final ArrayList<String> parts = sm.divideMessage(text);
-                        final String action = getPackageName() + ".SMS_SENT." + (++sendSeq) + "." + System.currentTimeMillis();
-                        final int[] state = {parts.size(), 0, 0}; // remaining, firstError, done
-                        final BroadcastReceiver[] holder = new BroadcastReceiver[1];
-                        final Runnable timeout = new Runnable() {
-                            @Override
-                            public void run() {
-                                if (state[2] == 1) return;
-                                state[2] = 1;
-                                try { unregisterReceiver(holder[0]); } catch (Exception ignored) { }
-                                resolve(id, "{\"ok\":false,\"code\":-100}");
-                            }
-                        };
-                        holder[0] = new BroadcastReceiver() {
-                            @Override
-                            public void onReceive(Context ctx, Intent intent) {
-                                int rc = getResultCode();
-                                if (rc != Activity.RESULT_OK && state[1] == 0) state[1] = rc;
-                                if (--state[0] > 0 || state[2] == 1) return;
-                                state[2] = 1;
-                                main.removeCallbacks(timeout);
-                                try { unregisterReceiver(this); } catch (Exception ignored) { }
-                                resolve(id, state[1] == 0 ? "{\"ok\":true}" : "{\"ok\":false,\"code\":" + state[1] + "}");
-                            }
-                        };
-                        registerReceiver(holder[0], new IntentFilter(action));
-                        ArrayList<PendingIntent> sent = new ArrayList<>();
-                        for (int i = 0; i < parts.size(); i++) {
-                            Intent in = new Intent(action).setPackage(getPackageName());
-                            sent.add(PendingIntent.getBroadcast(MainActivity.this, (sendSeq << 8) + i, in,
-                                    PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE));
-                        }
-                        main.postDelayed(timeout, 90000);
-                        if (parts.size() > 1) sm.sendMultipartTextMessage(dest, null, parts, sent, null);
-                        else sm.sendTextMessage(dest, null, text, sent.get(0), null);
-                    } catch (Exception e) {
-                        resolve(id, "{\"ok\":false,\"code\":0,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
-                    }
+                public void done(int code, String error) {
+                    resolve(id, "{\"ok\":" + (code == 0) + ",\"code\":" + code
+                            + (error == null ? "" : ",\"error\":" + JSONObject.quote(error)) + "}");
                 }
             });
+        }
+
+        // ---- گوشی دیگر (Link / GatewayService)
+
+        @JavascriptInterface
+        public void setLinkConfig(final String json) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() { Link.configure(MainActivity.this, json); }
+            }).start();
+        }
+
+        /** {id, code, model, status, battery} ؛ renew کد اتصال تازه می‌سازد */
+        @JavascriptInterface
+        public void linkInfo(final boolean renew, final int id) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String code = Link.ownCode(MainActivity.this, renew);
+                        if (renew) GatewayService.apply(MainActivity.this);
+                        resolve(id, new JSONObject().put("id", Link.deviceId(MainActivity.this)).put("code", code)
+                                .put("model", Build.MODEL).put("status", GatewayService.status)
+                                .put("battery", batteryFree()).toString());
+                    } catch (Exception e) { resolve(id, "{}"); }
+                }
+            }).start();
+        }
+
+        /** op: devices | messages | send */
+        @JavascriptInterface
+        public void linkCall(final String op, final String json, final int id) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        JSONObject b = new JSONObject(json);
+                        JSONObject r = "devices".equals(op) ? Link.devices(MainActivity.this)
+                                : "messages".equals(op) ? Link.messages(MainActivity.this, b.getString("device"), b.optLong("after"))
+                                : Link.send(MainActivity.this, b);
+                        resolve(id, r.toString());
+                    } catch (Exception e) {
+                        resolve(id, "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
+                    }
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void linkSeen(String device, String last) {
+            try { Link.markSeen(MainActivity.this, device, Long.parseLong(last)); } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void askBattery() {
+            if (batteryFree()) return;
+            try {
+                startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+                        Uri.fromParts("package", getPackageName(), null)));
+            } catch (Exception ignored) { }
         }
 
         /** ارسال درخواست به وب‌سرویس؛ خروجی: {http, body} یا {error} */

@@ -13,15 +13,19 @@ and gives the phone the received messages. The phone only knows APP_KEY, never t
     POST /inbox     Authorization: Bearer <APP_KEY>
                     body: {"limit", "offset", "from_timestamp", "to_timestamp"}  (unix seconds)
                     reply: the panel's JSON, {"data": {"all_count", "messages": [...]}, "status": 200}
+    POST /gw/<op>   phone gateway: SMS through another phone's SIMs, see nsms_gateway.py
+    GET  /admin      web admin panel (only when ADMIN_PASSWORD is set), see nsms_admin.py
     GET  /health    {"ok": true, "token_expires": <unix or null>}
 
 Config (environment, e.g. /etc/nsms-inbox.env):
-    NAVATEL_USERNAME   panel username (phone number, e.g. 98912...)
+    NAVATEL_USERNAME   panel username (phone number, e.g. 98912...); leave both empty to run without the API line
     NAVATEL_PASSWORD   panel password
+    ADMIN_PASSWORD     admin panel password, at least 12 characters; empty = panel off
     APP_KEY            secret the app sends (generate: python3 -c "import secrets;print(secrets.token_urlsafe(32))")
     LISTEN_HOST        default 127.0.0.1
     LISTEN_PORT        default 8091
-    STATE_DIR          default /var/lib/nsms-inbox (keeps the current panel token)
+    STATE_DIR          default /var/lib/nsms-inbox (keeps the current panel token and gateway.db)
+    GW_KEEP_DAYS       default 7 (how long gateway message texts are kept)
 
 Standard library only (Python 3.8+).
 """
@@ -36,11 +40,18 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from nsms_admin import Admin
+from nsms_gateway import Gateway
+
 PANEL = "https://cp.navatel.ir"
 UA = "Mozilla/5.0 (X11; Linux x86_64) nsms-inbox/1.0"
 REFRESH_MARGIN = 300        # log in again this many seconds before the token expires
 MIN_LOGIN_GAP = 60          # never log in more often than this (avoid locking the account)
 MAX_BODY = 4096
+MAX_GW_BODY = 2 * 1024 * 1024
+# The panel's time filter is off by Iran's UTC offset: a message created at T (UTC) only matches as T - 3:30.
+# Start the window that much earlier, or new messages are missed. The app drops duplicates by ulid.
+PANEL_FILTER_SKEW = 12600
 
 log = logging.getLogger("nsms-inbox")
 
@@ -174,10 +185,11 @@ def _clean_body(raw):
     }
     if out["from_timestamp"] > out["to_timestamp"]:
         raise ValueError("from_timestamp > to_timestamp")
+    out["from_timestamp"] = max(0, out["from_timestamp"] - PANEL_FILTER_SKEW)
     return out
 
 
-def make_handler(panel, app_key):
+def make_handler(panel, app_key, gateway, admin=None):
     key = app_key.encode()
 
     class Handler(BaseHTTPRequestHandler):
@@ -202,16 +214,23 @@ def make_handler(panel, app_key):
 
         def do_GET(self):
             if self._path() == "/health":
-                return self._send(200, {"ok": True, "token_expires": panel.token_exp()})
+                return self._send(200, {"ok": True, "token_expires": panel.token_exp() if panel else None})
+            if admin and self._path() == "/admin":
+                return admin.page(self)
             self._send(404, {"status": 404, "message": "not found"})
 
         def do_POST(self):
-            if self._path() != "/inbox":
+            path = self._path()
+            if admin and path.startswith("/admin/api/"):
+                return admin.api(self, path[len("/admin/api/"):])
+            if path != "/inbox" and not path.startswith("/gw/"):
                 return self._send(404, {"status": 404, "message": "not found"})
             auth = self.headers.get("authorization", "")
             given = auth[7:].strip().encode() if auth.lower().startswith("bearer ") else b""
-            if not given or not hmac.compare_digest(given, key):
+            if not given or not (hmac.compare_digest(given, key) or gateway.key_ok(given)):
                 return self._send(401, {"status": 401, "message": "invalid app key"})
+            if path.startswith("/gw/"):
+                return self._gateway(path[4:])
             try:
                 n = int(self.headers.get("content-length") or 0)
                 if n > MAX_BODY:
@@ -219,6 +238,8 @@ def make_handler(panel, app_key):
                 body = _clean_body(self.rfile.read(n))
             except (ValueError, TypeError) as e:
                 return self._send(400, {"status": 400, "message": "bad request: %s" % e})
+            if not panel:
+                return self._send(503, {"status": 503, "message": "Navatel login is not configured on this server"})
             try:
                 raw = panel.inbounds(body)
             except PanelError as e:
@@ -228,23 +249,42 @@ def make_handler(panel, app_key):
                 return self._send(502, {"status": 502, "message": "panel unreachable"})
             self._send(200, raw=raw)
 
+        def _gateway(self, op):
+            try:
+                n = int(self.headers.get("content-length") or 0)
+                if n < 0 or n > MAX_GW_BODY:
+                    raise ValueError("body too large")
+                reply = gateway.handle(op, json.loads(self.rfile.read(n) or b"{}"))
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as e:
+                return self._send(400, {"status": 400, "message": "bad request: %s" % e})
+            except Exception:
+                log.exception("gateway %s failed", op)
+                return self._send(500, {"status": 500, "message": "gateway error"})
+            if reply is None:
+                return self._send(404, {"status": 404, "message": "not found"})
+            self._send(200, reply)
+
     return Handler
 
 
 def main():
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(levelname)s %(message)s")
     user, pw, app_key = (os.environ.get(k, "").strip() for k in ("NAVATEL_USERNAME", "NAVATEL_PASSWORD", "APP_KEY"))
-    missing = [k for k, v in (("NAVATEL_USERNAME", user), ("NAVATEL_PASSWORD", pw), ("APP_KEY", app_key)) if not v]
-    if missing:
-        raise SystemExit("missing config: " + ", ".join(missing))
+    if bool(user) != bool(pw):
+        raise SystemExit("set both NAVATEL_USERNAME and NAVATEL_PASSWORD, or neither")
     if len(app_key) < 20:
         raise SystemExit("APP_KEY is too short (use at least 20 random characters)")
     state_dir = os.environ.get("STATE_DIR", "/var/lib/nsms-inbox")
     os.makedirs(state_dir, mode=0o700, exist_ok=True)
-    panel = Panel(user, pw, state_dir)
+    panel = Panel(user, pw, state_dir) if user else None
+    gateway = Gateway(os.path.join(state_dir, "gateway.db"), int(os.environ.get("GW_KEEP_DAYS", "7")))
+    admin_pw = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if admin_pw and len(admin_pw) < 12:
+        raise SystemExit("ADMIN_PASSWORD is too short (use at least 12 characters)")
+    admin = Admin(admin_pw, gateway, panel, _clean_body) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
-    ThreadingHTTPServer((host, port), make_handler(panel, app_key)).serve_forever()
+    ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin)).serve_forever()
 
 
 if __name__ == "__main__":

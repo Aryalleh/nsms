@@ -126,6 +126,53 @@
     </div>
 
     <div class="card">
+      <div class="card__title">گوشی دیگر</div>
+      <div class="callout">
+        با سیم‌کارت‌های یک گوشی دیگر پیامک بفرستید و بگیرید. اپ را روی هر دو گوشی نصب کنید؛ روی گوشی سیم‌کارت‌دار «اشتراک» و روی گوشی دوم «استفاده» را روشن کنید.
+      </div>
+      <div class="field-label">راه اتصال (روی هر دو گوشی)</div>
+      <div class="seg" id="link-mode"></div>
+      <div class="callout">
+        <b>مستقیم:</b> بدون سرور و رمزنگاری‌شده، وقتی هر دو گوشی روی یک وای‌فای یا هات‌اسپات باشند.
+        <b>سرور:</b> از هر جا، با آدرس و کلید سرویس پایین؛ متن پیامک‌ها تا ۷ روز روی سرور شما می‌ماند.
+        <b>خودکار:</b> اول مستقیم، بعد سرور. خط API نواتل به این تنظیم ربطی ندارد و همیشه اینترنت می‌خواهد.
+      </div>
+      <div class="callout" id="link-need-key" hidden>برای اتصال از راه سرور، «کلید سرویس (APP_KEY)» را پایین همین صفحه وارد کنید.</div>
+      <label class="field">
+        <span>نام این گوشی</span>
+        <input id="link-name" type="text" autocomplete="off" maxlength="40" placeholder="مثلاً گوشی خانه">
+      </label>
+      <label class="switch-row">
+        <span><b>اشتراک سیم‌کارت‌های این گوشی</b><small>گوشی دیگر می‌تواند با سیم‌کارت‌های این گوشی بفرستد و پیامک‌های جدیدش، از جمله رمزهای یک‌بارمصرف، را ببیند</small></span>
+        <input type="checkbox" id="link-share" class="switch">
+      </label>
+      <div id="link-share-box" hidden>
+        <button class="row" id="link-code-row" type="button">
+          <div class="row__main"><div class="row__title"><bdi dir="ltr" id="link-code"></bdi></div><div class="row__sub">کد اتصال مستقیم؛ در گوشی دیگر وارد کنید (لمس برای کپی)</div></div>
+        </button>
+        <button class="row" id="link-renew" type="button">
+          <div class="row__main"><div class="row__title">ساخت کد تازه</div><div class="row__sub" id="link-share-status"></div></div>
+        </button>
+        <button class="row row--danger" id="link-battery" type="button" hidden>
+          <div class="row__main"><div class="row__title">بهینه‌سازی باتری روشن است</div><div class="row__sub">برای کار در پس‌زمینه، لمس کنید و اجازه دهید</div></div>
+        </button>
+      </div>
+      <label class="switch-row">
+        <span><b>استفاده از سیم‌کارت‌های گوشی دیگر</b><small>سیم‌کارت‌های آن گوشی به خطوط این اپ اضافه می‌شوند</small></span>
+        <input type="checkbox" id="link-use" class="switch">
+      </label>
+      <div id="link-use-box" hidden>
+        <label class="field" id="link-peer-row">
+          <span>کد اتصال گوشی دیگر</span>
+          <input id="link-peer" type="text" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM-NPQR">
+        </label>
+        <button class="row" id="link-check" type="button">
+          <div class="row__main"><div class="row__title">بررسی اتصال</div><div class="row__sub" id="link-use-status"></div></div>
+        </button>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card__title">خط API (نواتل)</div>
       <label class="field">
         <span>کلید API</span>
@@ -208,7 +255,7 @@
         <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
       </button>
     </div>
-    <p class="version">نسخه ۳٫۴</p>
+    <p class="version">نسخه ۴٫۱</p>
   </main>
 </section>
 

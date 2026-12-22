@@ -101,15 +101,8 @@ npm start                 # یا: node server.js
 که نام کاربری و رمز پنل روی سرور می‌ماند؛ هر وقت توکن نبود، نزدیک انقضا بود یا رد شد، با
 `POST /api/v2/nlogin` توکن تازه می‌گیرد. گوشی فقط کلید سرویس (`APP_KEY`) را می‌داند.
 
-```bash
-# روی سرور (Ubuntu، پایتون ۳)
-mkdir -p /opt/nsms-inbox && cp server/nsms-inbox/nsms_inbox.py /opt/nsms-inbox/
-cp server/nsms-inbox/nsms-inbox.service /etc/systemd/system/
-install -m 600 server/nsms-inbox/nsms-inbox.env.example /etc/nsms-inbox.env   # نام کاربری، رمز و APP_KEY
-systemctl daemon-reload && systemctl enable --now nsms-inbox
-# Caddy:  handle /nsms/* { reverse_proxy 127.0.0.1:8091 }
-curl https://your-host/nsms/health
-```
+نصب یا به‌روزرسانی با یک دستور: بخش [نصب سرور](#نصب-سرور-با-یک-دستور).
+
 
 در تنظیمات اپ، «آدرس سرویس» (مثلاً `https://eu-1.mfadem.ir/nsms`) و «کلید سرویس» را وارد کنید؛
 یا یک نسخه شخصی بسازید که این‌ها از قبل داخلش باشد (فایل `android/assets/config.js` ساخته می‌شود و در مخزن نمی‌آید):
@@ -132,6 +125,53 @@ NSMS_SVC_URL=https://your-host/nsms NSMS_SVC_KEY=... NSMS_SRC=98xxxxxxxxxx ./and
 اندروید ممکن است این فاصله را بیشتر کند؛ برای دقت بیشتر، بهینه‌سازی باتری را برای اپ خاموش کنید.
 
 این API رسمی نیست و ممکن است با تغییر پنل از کار بیفتد.
+
+### گوشی دیگر (ارسال و دریافت با سیم‌کارت‌های گوشی دوم)
+
+اپ را روی هر دو گوشی نصب کنید. در تنظیمات، بخش «گوشی دیگر»: روی گوشی سیم‌کارت‌دار «اشتراک» و روی گوشی دوم
+«استفاده» را روشن کنید. راه اتصال:
+
+- **مستقیم:** بدون سرور؛ هر دو گوشی روی یک وای‌فای یا هات‌اسپات (پورت 47821 روی TCP و UDP). رمزنگاری AES-256-GCM با کد اتصال.
+- **سرور:** از هر جا، از راه `nsms-inbox` با همان `APP_KEY`. متن پیامک‌ها `GW_KEEP_DAYS` روز (پیش‌فرض ۷) در `gateway.db` می‌ماند.
+- **خودکار:** اول مستقیم، بعد سرور. هر پیامک شناسه دارد و میزبان شناسه تکراری را دوباره ارسال نمی‌کند.
+
+فقط پیامک‌های بعد از روشن شدن اشتراک منتقل می‌شوند. پیامکی که گوشی میزبان نگیرد لغو می‌شود و دیر ارسال نمی‌شود.
+هر کسی که `APP_KEY` را داشته باشد می‌تواند با سیم‌کارت‌های اشتراکی پیامک بفرستد و بخواند.
+
+```bash
+curl https://your-host/nsms/gw/devices  -H "Authorization: Bearer $APP_KEY" -d '{}'
+curl https://your-host/nsms/gw/send     -H "Authorization: Bearer $APP_KEY" \
+     -d '{"device":"<id>","sub":1,"dest":"09121234567","text":"سلام","wait":20}'
+curl https://your-host/nsms/gw/messages -H "Authorization: Bearer $APP_KEY" -d '{"device":"<id>","after":0}'
+```
+
+### نصب سرور با یک دستور
+
+روی یک لینوکس دارای systemd و پایتون ۳٫۸ به بالا:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo bash
+```
+
+تا وقتی مخزن خصوصی است، یک توکن GitHub با دسترسی خواندن همین مخزن لازم است:
+
+```bash
+read -rsp 'GitHub token: ' GITHUB_TOKEN; export GITHUB_TOKEN
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo --preserve-env=GITHUB_TOKEN bash
+```
+
+- کلید اپ (`APP_KEY`) و رمز مدیر (`ADMIN_PASSWORD`) خودکار ساخته و در `/etc/nsms-inbox.env` نوشته می‌شوند.
+- نام کاربری نواتل را می‌پرسد؛ با Enter رد کنید تا سرور فقط برای «گوشی دیگر» کار کند.
+- HTTPS با Caddy روی سرور تازه: `| sudo bash -s -- --domain sms.example.com`. اگر وب‌سرور دیگری باشد، فقط تنظیم لازم را چاپ می‌کند.
+- اجرای دوباره = به‌روزرسانی؛ تنظیمات و داده‌ها می‌مانند و اگر نسخه تازه بالا نیاید، نسخه قبلی برمی‌گردد.
+- حذف: `| sudo bash -s -- --uninstall`
+
+### پنل مدیریت
+
+`https://your-host/nsms/admin` با `ADMIN_PASSWORD`: وضعیت گوشی‌ها و نواتل، جستجوی پیامک‌ها، ارسال، پیامک‌های خط API،
+و ساخت یا باطل کردن کلید جدا برای هر گوشی. اگر `ADMIN_PASSWORD` خالی باشد پنل خاموش است.
+این پنل متن پیامک‌ها، از جمله رمزهای یک‌بارمصرف، را نشان می‌دهد؛ فقط با HTTPS استفاده کنید و رمزش را به کسی ندهید.
 
 ### دسترسی‌ها
 

@@ -49,6 +49,7 @@ public class InboxJob extends JobService {
             @Override
             public void run() {
                 try { runOnce(InboxJob.this); } catch (Exception ignored) { }
+                try { Link.background(InboxJob.this); } catch (Exception ignored) { }
                 jobFinished(params, false);
             }
         }).start();
@@ -81,8 +82,13 @@ public class InboxJob extends JobService {
             // شروع تازه: پیامک‌های قدیمی اعلان نشوند
             if (p.getLong("since", 0) == 0 || !newSig.equals(oldSig)) e.putLong("since", System.currentTimeMillis() / 1000);
             e.apply();
-            schedule(ctx, enabled);
+            reschedule(ctx);
         } catch (Exception ignored) { }
+    }
+
+    /** کار دوره‌ای برای خط API و/یا گوشی دیگر */
+    static void reschedule(Context ctx) {
+        schedule(ctx, ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("enabled", false) || Link.using(ctx));
     }
 
     static void schedule(Context ctx, boolean on) {
@@ -177,7 +183,7 @@ public class InboxJob extends JobService {
             saveSeen(p.edit(), s).putLong("since", now).apply();
         }
         if (!MainActivity.foreground) {
-            for (Map.Entry<String, List<String>> e : fresh.entrySet()) notify(ctx, e.getKey(), e.getValue());
+            for (Map.Entry<String, List<String>> e : fresh.entrySet()) notify(ctx, e.getKey(), e.getValue(), "خط API");
         }
     }
 
@@ -195,7 +201,7 @@ public class InboxJob extends JobService {
     }
 
     @SuppressWarnings("deprecation")
-    static void notify(Context ctx, String key, List<String> texts) {
+    static void notify(Context ctx, String key, List<String> texts, String line) {
         if (Build.VERSION.SDK_INT >= 33
                 && ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) return;
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -221,7 +227,7 @@ public class InboxJob extends JobService {
                 .setContentTitle(MainActivity.prettyPhone(key))
                 .setContentText(last)
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString()))
-                .setSubText("خط API")
+                .setSubText(line)
                 .setNumber(texts.size())
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
