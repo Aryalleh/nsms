@@ -623,6 +623,9 @@ let inboxStatus = '';
 // اگر سرویس تنظیم شده باشد از سرویس (توکن خودکار)، وگرنه مستقیم با توکن پنل
 function inboxMode() {
   const s = state.settings;
+  // دریافت از خط API (نواتل) فقط وقتی شمارهٔ آن خط تنظیم شده باشد؛
+  // کلید سرویس به‌تنهایی برای «گوشی دیگر» است و نباید دریافت API را روشن کند.
+  if (!(s.src || '').trim()) return '';
   if ((s.svcKey || '').trim() && /^https?:\/\//.test((s.svcUrl || '').trim())) return 'service';
   if ((s.token || '').trim()) return 'token';
   return '';
