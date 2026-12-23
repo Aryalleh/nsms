@@ -3,7 +3,9 @@
 Turn the SIM phone into a GSM↔VoIP gateway, with a SIP server on eu-1 and a SIP client inside nsms.
 
 - Written: 2026-12-23, against nsms 4.6
-- Status: **in progress.** Stage 1 (server) starting.
+- Status: **in progress.** Stage 1 (server) live. Stage 2 (in-app client) built in 4.7 and tested against a local SIP proxy;
+  not yet tried on a phone. Calls through eu-1 need `transport-udp-local` removed from `pjsip.conf`: Asterisk sends its own
+  requests from 127.0.0.1 and cannot reach Tailscale phones.
 - Related: [call audio](CALL-AUDIO.md) (the audio bridge this depends on), memory note `call-audio-feasibility`.
 
 ## Architecture

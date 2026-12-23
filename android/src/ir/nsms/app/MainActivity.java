@@ -56,6 +56,14 @@ public class MainActivity extends Activity {
     private static final int REQ_SMS = 8;
     private static final int REQ_NOTIF = 9;
     private static final int REQ_CAMERA = 11;
+    private static final int REQ_MIC = 12;
+    private int pendingMicCb = -1;
+    private final Runnable sipChanged = new Runnable() {
+        @Override
+        public void run() {
+            if (pageReady) web.evaluateJavascript("window.__nsms && window.__nsms.sip && window.__nsms.sip(" + SipService.info(MainActivity.this) + ")", null);
+        }
+    };
     private PermissionRequest pendingCamReq;
     private int pendingCamCb = -1;
     /** آیا اپ روی صفحه است؟ (در این حالت اعلان پس‌زمینه نشان داده نمی‌شود) */
@@ -128,6 +136,8 @@ public class MainActivity extends Activity {
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
         registerSmsObserver();
+        SipService.onChange = sipChanged;
+        SipService.apply(this);
     }
 
     @Override
@@ -160,6 +170,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (smsObserver != null) getContentResolver().unregisterContentObserver(smsObserver);
+        if (SipService.onChange == sipChanged) SipService.onChange = null;
         super.onDestroy();
     }
 
@@ -347,6 +358,11 @@ public class MainActivity extends Activity {
                 pendingCamReq = null;
             }
             if (pendingCamCb >= 0) { resolve(pendingCamCb, "{\"granted\":" + ok + "}"); pendingCamCb = -1; }
+            return;
+        }
+        if (code == REQ_MIC) {
+            if (pendingMicCb >= 0) resolve(pendingMicCb, "{\"granted\":" + granted(Manifest.permission.RECORD_AUDIO) + "}");
+            pendingMicCb = -1;
             return;
         }
         if (code == REQ_NOTIF) {
@@ -571,6 +587,52 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() { resolve(id, "{\"ok\":" + Telephony.control(MainActivity.this, action) + "}"); }
+            });
+        }
+
+        // ---- خط SIP (SipService)
+
+        @JavascriptInterface
+        public void sipInfo(final int id) { resolve(id, SipService.info(MainActivity.this).toString()); }
+
+        /** {enabled, host, port, user, pass}؛ رمز فقط در تنظیمات خصوصی اپ می‌ماند و به صفحه برنمی‌گردد */
+        @JavascriptInterface
+        public void sipConfig(final String json, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    SipService.configure(MainActivity.this, json);
+                    resolve(id, SipService.info(MainActivity.this).toString());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void sipCall(final String number, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { resolve(id, "{\"ok\":" + SipService.call(number) + "}"); }
+            });
+        }
+
+        @JavascriptInterface
+        public void sipControl(final String action, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { resolve(id, "{\"ok\":" + SipService.control(action) + "}"); }
+            });
+        }
+
+        /** اجازه میکروفون برای تماس SIP */
+        @JavascriptInterface
+        public void requestMic(final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (granted(Manifest.permission.RECORD_AUDIO)) { resolve(id, "{\"granted\":true}"); return; }
+                    pendingMicCb = id;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                }
             });
         }
 

@@ -7,11 +7,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** بعد از روشن شدن گوشی یا به‌روزرسانی اپ، اشتراک سیم‌کارت را ادامه می‌دهد. */
+/** بعد از روشن شدن گوشی یا به‌روزرسانی اپ، اشتراک سیم‌کارت و خط SIP را ادامه می‌دهد. */
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         String a = intent == null ? null : intent.getAction();
-        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) GatewayService.apply(ctx);
+        if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
+            GatewayService.apply(ctx);
+            SipService.apply(ctx);
+        }
     }
 }

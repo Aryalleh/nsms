@@ -8,12 +8,11 @@ public final class G711 {
     private G711() {}
 
     // ---- µ-law ----
-    public static byte linToUlaw(short pcm) {
-        int BIAS = 0x84, CLIP = 32635;
-        int sign = (pcm >> 8) & 0x80;
-        if (sign != 0) pcm = (short) -pcm;
-        if (pcm > CLIP) pcm = (short) CLIP;
-        pcm = (short) (pcm + BIAS);
+    public static byte linToUlaw(short sample) {
+        int pcm = sample, sign = 0;                 // int تا قرینهٔ ‎-32768 سرریز نکند
+        if (pcm < 0) { pcm = -pcm; sign = 0x80; }
+        if (pcm > 32635) pcm = 32635;
+        pcm += 0x84;
         int exp = 7;
         for (int mask = 0x4000; (pcm & mask) == 0 && exp > 0; exp--, mask >>= 1) ;
         int mant = (pcm >> (exp + 3)) & 0x0F;
@@ -29,9 +28,9 @@ public final class G711 {
     }
 
     // ---- A-law ----
-    public static byte linToAlaw(short pcm) {
-        int sign = (pcm & 0x8000) == 0 ? 0x80 : 0x00;
-        if (sign == 0) pcm = (short) -pcm;
+    public static byte linToAlaw(short sample) {
+        int pcm = sample, sign = 0x80;
+        if (pcm < 0) { pcm = -pcm; sign = 0; }
         if (pcm > 32635) pcm = 32635;
         int exp, mant;
         if (pcm >= 256) {

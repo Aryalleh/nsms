@@ -3,498 +3,651 @@
 // Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 package ir.nsms.app.sip;
 
-import android.media.AudioManager;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.nio.charset.Charset;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Random;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * کلاینت SIP کمینه (UDP) برای اتصال nsms به Asterisk: ثبت‌نام (REGISTER با احراز
- * هویت Digest)، تماس خروجی (INVITE)، تماس ورودی، و قطع (BYE). رسانه G.711 با
- * RtpSession. برای مسیر مستقیم UDP (تیل‌اسکیل) طراحی شده؛ transaction ساده است.
+ * کلاینت SIP کمینه روی UDP برای اتصال nsms به Asterisk (از راه تیل‌اسکیل): ثبت‌نام با Digest،
+ * یک تماس هم‌زمان ورودی یا خروجی، لغو، رد و قطع. رسانه G.711 با RtpSession.
+ * همه وضعیت فقط روی یک نخ (ex) عوض می‌شود؛ متدهای عمومی از هر نخی قابل صدا زدن‌اند.
+ * این کلاس به اندروید وابسته نیست تا روی کامپیوتر هم آزموده شود.
  */
 public final class SipClient {
-    public interface Listener { void onEvent(String state, String info); }
+    public interface Listener {
+        /** connecting | registered | error | off */
+        void onRegistration(String state, String info);
+        /** dialing | ringing | active | ended ؛ info در ended دلیل پایان است */
+        void onCall(String state, String number, boolean incoming, String info);
+    }
 
-    private final String host, user, pass, domain;
+    public interface AudioFactory { AudioIo create(); }
+
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final int EXPIRES = 300;
+
+    private final String host, user, pass;
     private final int port;
-    private final AudioManager audio;
+    private final AudioFactory audio;
     private final Listener listener;
+    private final SecureRandom rnd = new SecureRandom();
+    private final ScheduledExecutorService ex = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) { Thread t = new Thread(r, "sip"); t.setDaemon(true); return t; }
+    });
 
     private DatagramSocket sock;
-    private InetAddress serverAddr;
-    private String localIp;
-    private int localPort;
-    private volatile boolean running;
-    private Thread rxThread, regThread;
+    private InetAddress server;
+    private String localIp = "";
+    private boolean stopping;
+    private final String regCallId = rand(24), regTag = rand(10);
+    private int regCseq = 1, regFails;
+    private ScheduledFuture<?> regTimer;
+    private String regState = "";
+    private final Map<String, Req> reqs = new HashMap<>();
+    private final Map<String, Call> calls = new HashMap<>();
+    private Call cur;
 
-    private final Random rnd = new Random();
-    private String regCallId, fromTag;
-    private int cseq = 1;
-
-    // تماس جاری
-    private String callId, callFromTag, callToTag, callToUri, callViaBranch;
-    private int callCseq;
-    private RtpSession rtp;
-    private DatagramSocket rtpSock;
-    private int rtpLocalPort;
-    private boolean inboundCall;
-    private String lastAuthHeaderName; // WWW-Authenticate / Proxy-Authenticate
-
-    public SipClient(String host, int port, String user, String pass, AudioManager audio, Listener l) {
+    public SipClient(String host, int port, String user, String pass, AudioFactory audio, Listener l) {
         this.host = host; this.port = port <= 0 ? 5060 : port;
-        this.user = user; this.pass = pass; this.domain = host;
-        this.audio = audio; this.listener = l;
+        this.user = user; this.pass = pass; this.audio = audio; this.listener = l;
     }
 
-    public synchronized void start() {
-        if (running) return;
-        running = true;
-        new Thread(() -> {
-            try {
-                serverAddr = InetAddress.getByName(host);
-                sock = new DatagramSocket();
-                // آدرس محلی برای Via/Contact/SDP
-                DatagramSocket probe = new DatagramSocket();
-                probe.connect(serverAddr, port);
-                localIp = probe.getLocalAddress().getHostAddress();
-                probe.close();
-                localPort = sock.getLocalPort();
-                regCallId = rand(16) + "@" + localIp;
-                fromTag = rand(8);
-                rxThread = new Thread(this::recvLoop, "sip-rx");
-                rxThread.setDaemon(true);
-                rxThread.start();
-                sendRegister(null);
-                startRegLoop();
-            } catch (Throwable t) {
-                emit("error", String.valueOf(t.getMessage()));
-                running = false;
+    // ---------------------------------------------------------------- public
+
+    public void start() {
+        post(new Runnable() { @Override public void run() { register(); } });
+        try {
+            ex.scheduleWithFixedDelay(guard(new Runnable() { @Override public void run() { checkNetwork(); } }), 10, 10, TimeUnit.SECONDS);
+        } catch (RejectedExecutionException ignored) { }
+    }
+
+    /** تماس را قطع و ثبت‌نام را لغو می‌کند، بعد سوکت را می‌بندد */
+    public void stop() {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (stopping) return;
+                stopping = true;
+                if (cur != null) hangupNow();
+                if (regTimer != null) regTimer.cancel(false);
+                if (sock == null || !"registered".equals(regState)) { shutdown(); return; }
+                send(registerReq(0));
+                later(2500, new Runnable() { @Override public void run() { shutdown(); } });
             }
-        }, "sip-start").start();
+        });
     }
 
-    public synchronized void stop() {
-        running = false;
-        try { if (rtp != null) rtp.stop(audio); } catch (Throwable ignored) {}
-        rtp = null;
-        try { sendRegister("0"); } catch (Throwable ignored) {}   // unregister
-        try { if (sock != null) sock.close(); } catch (Throwable ignored) {}
-        emit("unregistered", "");
+    public void call(final String number) {
+        post(new Runnable() { @Override public void run() { callNow(number); } });
+    }
+
+    public void answer() {
+        post(new Runnable() { @Override public void run() { answerNow(); } });
+    }
+
+    /** قطع، لغو یا رد؛ بسته به حالت تماس */
+    public void hangup() {
+        post(new Runnable() { @Override public void run() { if (cur != null) hangupNow(); } });
+    }
+
+    public void setMuted(final boolean m) {
+        post(new Runnable() {
+            @Override
+            public void run() { if (cur != null) { cur.muted = m; if (cur.rtp != null) cur.rtp.setMuted(m); } }
+        });
+    }
+
+    // ---------------------------------------------------------------- thread + network
+
+    private Runnable guard(final Runnable r) {
+        return new Runnable() {
+            @Override
+            public void run() { try { r.run(); } catch (Throwable t) { /* یک پیام خراب نباید نخ را بکشد */ } }
+        };
+    }
+
+    private void post(Runnable r) {
+        try { ex.execute(guard(r)); } catch (RejectedExecutionException ignored) { }
+    }
+
+    private ScheduledFuture<?> later(long ms, Runnable r) {
+        try { return ex.schedule(guard(r), ms, TimeUnit.MILLISECONDS); } catch (RejectedExecutionException e) { return null; }
+    }
+
+    private void shutdown() {
+        if (sock != null) sock.close();
+        setReg("off", "");
+        ex.shutdownNow();
+    }
+
+    private String routeIp() throws Exception {
+        InetAddress a = null;
+        for (InetAddress x : InetAddress.getAllByName(host)) if (x instanceof Inet4Address) { a = x; break; }
+        if (a == null) throw new java.net.UnknownHostException(host);
+        server = a;
+        DatagramSocket probe = new DatagramSocket();
+        try {
+            probe.connect(a, port);
+            return probe.getLocalAddress().getHostAddress();
+        } finally { probe.close(); }
+    }
+
+    private void bind() throws Exception {
+        String ip = routeIp();
+        if (sock != null && !sock.isClosed() && ip.equals(localIp)) return;
+        if (sock != null) sock.close();
+        localIp = ip;
+        final DatagramSocket s = new DatagramSocket();
+        sock = s;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                byte[] buf = new byte[65535];
+                while (!s.isClosed()) {
+                    DatagramPacket p = new DatagramPacket(buf, buf.length);
+                    try { s.receive(p); } catch (Exception e) {
+                        if (s.isClosed()) return;
+                        try { Thread.sleep(200); } catch (InterruptedException i) { return; }
+                        continue;
+                    }
+                    final InetAddress from = p.getAddress();
+                    final String msg = new String(buf, 0, p.getLength(), UTF8);
+                    post(new Runnable() {
+                        @Override
+                        public void run() { if (from.equals(server)) handle(new Msg(msg)); }
+                    });
+                }
+            }
+        }, "sip-rx");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** اگر نشانی گوشی عوض شد (وای‌فای/داده/تیل‌اسکیل) دوباره ثبت‌نام کن */
+    private void checkNetwork() {
+        if (stopping || cur != null || "auth".equals(regError)) return;
+        String ip;
+        try { ip = routeIp(); } catch (Exception e) { return; }
+        if (!ip.equals(localIp)) register();
+    }
+
+    private void transmit(String m) {
+        try {
+            byte[] b = m.getBytes(UTF8);
+            sock.send(new DatagramPacket(b, b.length, server, port));
+        } catch (Exception ignored) { /* ارسال دوباره یا پایان مهلت رسیدگی می‌کند */ }
+    }
+
+    // ---------------------------------------------------------------- client transactions
+
+    private final class Req {
+        String method, uri, from, to, callId, extra = "", body = "", auth = "", branch = newBranch(), wire;
+        int cseq, authTries;
+        long delay = 500, deadline;
+        boolean provisional;
+        Call call;
+        ScheduledFuture<?> timer;
+        String key() { return branch + " " + method; }
+    }
+
+    private void send(Req r) {
+        r.wire = r.method + " " + r.uri + " SIP/2.0\r\n"
+                + "Via: SIP/2.0/UDP " + localIp + ":" + sock.getLocalPort() + ";rport;branch=" + r.branch + "\r\n"
+                + "Max-Forwards: 70\r\nFrom: " + r.from + "\r\nTo: " + r.to + "\r\nCall-ID: " + r.callId + "\r\n"
+                + "CSeq: " + r.cseq + " " + r.method + "\r\n" + r.extra + r.auth + "User-Agent: nsms\r\n"
+                + "Content-Length: " + r.body.getBytes(UTF8).length + "\r\n\r\n" + r.body;
+        transmit(r.wire);
+        if ("ACK".equals(r.method)) return;
+        r.delay = 500;
+        r.provisional = false;
+        r.deadline = System.nanoTime() + ("REGISTER".equals(r.method) ? 12 : 32) * 1000000000L;
+        reqs.put(r.key(), r);
+        retry(r);
+    }
+
+    private void retry(final Req r) {
+        r.timer = later(r.delay, new Runnable() {
+            @Override
+            public void run() {
+                if (reqs.get(r.key()) != r || r.provisional) return;
+                if (System.nanoTime() > r.deadline) { reqs.remove(r.key()); onTimeout(r); return; }
+                transmit(r.wire);
+                r.delay = Math.min(r.delay * 2, 4000);
+                retry(r);
+            }
+        });
+    }
+
+    private void onTimeout(Req r) {
+        if ("REGISTER".equals(r.method)) regFailed("timeout");
+        else if ("INVITE".equals(r.method)) finish(r.call, "timeout");
+    }
+
+    private void onResponse(Msg m) {
+        Matcher b = Pattern.compile("branch=([^;,\\s]+)").matcher(m.get("via"));
+        String[] cs = m.get("cseq").split("\\s+");
+        if (!b.find() || cs.length < 2) return;
+        String method = cs[1];
+        Req r = reqs.get(b.group(1) + " " + method);
+        if ("INVITE".equals(method) && m.code >= 200) {
+            Call c = calls.get(m.get("call-id"));
+            if (m.code >= 300) ackFailure(m, b.group(1), cs[0], c);
+            else if (r == null && c != null && c.ackWire != null) transmit(c.ackWire); // 200 تکراری
+        }
+        if (r == null) return;
+        if (m.code < 200) {
+            if (!"INVITE".equals(method)) return;
+            r.provisional = true;
+            onProvisional(r, m);
+            return;
+        }
+        reqs.remove(r.key());
+        if (r.timer != null) r.timer.cancel(false);
+        if ((m.code == 401 || m.code == 407) && r.authTries < 2 && !(r.call != null && r.call.cancelled && "INVITE".equals(method))) {
+            String a = r.authTries == 0 || m.challenge().toLowerCase(Locale.ROOT).contains("stale=true") ? authFor(r, m) : null;
+            if (a != null) {
+                r.authTries++;
+                r.auth = a;
+                r.branch = newBranch();
+                r.cseq = r.call != null ? ++r.call.cseq : regCseq++;
+                send(r);
+                return;
+            }
+        }
+        if ("REGISTER".equals(method)) onRegisterFinal(r, m);
+        else if ("INVITE".equals(method)) onInviteFinal(r, m);
     }
 
     // ---------------------------------------------------------------- REGISTER
 
-    private void startRegLoop() {
-        regThread = new Thread(() -> {
-            while (running) {
-                try { Thread.sleep(45000); } catch (InterruptedException e) { return; }
-                if (running) try { sendRegister(null); } catch (Throwable ignored) {}
-            }
-        }, "sip-reg");
-        regThread.setDaemon(true);
-        regThread.start();
+    private String regError = "";
+
+    private void setReg(String s, String info) {
+        regState = s;
+        regError = "error".equals(s) ? info : "";
+        listener.onRegistration(s, info);
     }
 
-    private void sendRegister(String expiresOverride) {
-        String branch = "z9hG4bK" + rand(10);
-        int cs = cseq++;
-        String uri = "sip:" + domain;
-        String exp = expiresOverride != null ? expiresOverride : "120";
-        StringBuilder m = new StringBuilder();
-        m.append("REGISTER ").append(uri).append(" SIP/2.0\r\n");
-        m.append(via(branch));
-        m.append("Max-Forwards: 70\r\n");
-        m.append("From: <sip:").append(user).append("@").append(domain).append(">;tag=").append(fromTag).append("\r\n");
-        m.append("To: <sip:").append(user).append("@").append(domain).append(">\r\n");
-        m.append("Call-ID: ").append(regCallId).append("\r\n");
-        m.append("CSeq: ").append(cs).append(" REGISTER\r\n");
-        m.append("Contact: <sip:").append(user).append("@").append(localIp).append(":").append(localPort).append(">\r\n");
-        m.append("Expires: ").append(exp).append("\r\n");
-        m.append("User-Agent: nsms\r\n");
-        m.append("Content-Length: 0\r\n\r\n");
-        send(m.toString());
+    private Req registerReq(int expires) {
+        Req r = new Req();
+        r.method = "REGISTER";
+        r.uri = "sip:" + host;
+        r.to = "<sip:" + user + "@" + host + ">";
+        r.from = r.to + ";tag=" + regTag;
+        r.callId = regCallId;
+        r.cseq = regCseq++;
+        r.extra = contact() + "Expires: " + expires + "\r\n";
+        return r;
+    }
+
+    private void register() {
+        if (stopping) return;
+        if (regTimer != null) regTimer.cancel(false);
+        for (Req q : new ArrayList<>(reqs.values())) if ("REGISTER".equals(q.method)) reqs.remove(q.key());
+        if (!"registered".equals(regState)) setReg("connecting", "");
+        try { bind(); } catch (Exception e) { regFailed("network"); return; }
+        send(registerReq(EXPIRES));
+    }
+
+    private void registerIn(long sec) {
+        regTimer = later(sec * 1000, new Runnable() { @Override public void run() { register(); } });
+    }
+
+    private void regFailed(String why) {
+        if (stopping) { shutdown(); return; }
+        setReg("error", why);
+        // رمز اشتباه را تکرار نکن؛ fail2ban سرور نشانی گوشی را می‌بندد
+        if (!"auth".equals(why)) registerIn(Math.min(60, 5L << Math.min(regFails++, 4)));
+    }
+
+    private void onRegisterFinal(Req r, Msg m) {
+        if (stopping) { if (r.extra.contains("Expires: 0\r\n")) shutdown(); return; }
+        if (m.code >= 200 && m.code < 300) {
+            regFails = 0;
+            int exp = EXPIRES;
+            Matcher e = Pattern.compile("expires=(\\d+)").matcher(m.get("contact"));
+            if (e.find()) exp = Integer.parseInt(e.group(1));
+            else if (m.get("expires").matches("\\d{1,6}")) exp = Integer.parseInt(m.get("expires"));
+            setReg("registered", "");
+            registerIn(Math.max(20, exp / 2));
+        } else regFailed(m.code == 401 || m.code == 403 || m.code == 407 ? "auth" : String.valueOf(m.code));
     }
 
     // ---------------------------------------------------------------- calls
 
-    public synchronized void call(String number) {
-        if (!running) { emit("error", "not registered"); return; }
-        try {
-            callId = rand(16) + "@" + localIp;
-            callFromTag = rand(8);
-            callToTag = null;
-            callCseq = cseq++;
-            callToUri = "sip:" + number + "@" + domain;
-            callViaBranch = "z9hG4bK" + rand(10);
-            inboundCall = false;
-            openRtpSock();
-            sendInvite(null, number);
-            emit("calling", number);
-        } catch (Throwable t) { emit("error", String.valueOf(t.getMessage())); }
+    private static final class Call {
+        String id, number, local, remote, target, state = "dialing", ackWire, lastResponse;
+        boolean incoming, cancelled, muted, acked;
+        int cseq = 1, port, payload = -1;
+        InetAddress ip;
+        Req invite;
+        Msg offer;
+        DatagramSocket rtpSock;
+        RtpSession rtp;
     }
 
-    private void sendInvite(String auth, String number) {
-        String sdp = buildSdp(rtpLocalPort);
-        StringBuilder m = new StringBuilder();
-        m.append("INVITE ").append(callToUri).append(" SIP/2.0\r\n");
-        m.append(via(callViaBranch));
-        m.append("Max-Forwards: 70\r\n");
-        m.append("From: <sip:").append(user).append("@").append(domain).append(">;tag=").append(callFromTag).append("\r\n");
-        m.append("To: <").append(callToUri).append(">\r\n");
-        m.append("Call-ID: ").append(callId).append("\r\n");
-        m.append("CSeq: ").append(callCseq).append(" INVITE\r\n");
-        m.append("Contact: <sip:").append(user).append("@").append(localIp).append(":").append(localPort).append(">\r\n");
-        if (auth != null) m.append(auth);
-        m.append("User-Agent: nsms\r\n");
-        m.append("Content-Type: application/sdp\r\n");
-        m.append("Content-Length: ").append(sdp.getBytes().length).append("\r\n\r\n");
-        m.append(sdp);
-        send(m.toString());
+    private void callNow(String number) {
+        if (cur != null) return;
+        if (!"registered".equals(regState) || stopping) { listener.onCall("ended", number, false, "offline"); return; }
+        if (!number.matches("[A-Za-z0-9*#+._-]{1,40}")) { listener.onCall("ended", number, false, "404"); return; }
+        Call c = new Call();
+        c.id = rand(24);
+        c.number = number;
+        String uri = "sip:" + number.replace("#", "%23") + "@" + host;
+        c.target = uri;
+        c.local = "<sip:" + user + "@" + host + ">;tag=" + rand(10);
+        c.remote = "<" + uri + ">";
+        try { c.rtpSock = new DatagramSocket(); } catch (Exception e) { listener.onCall("ended", number, false, "network"); return; }
+        cur = c;
+        calls.put(c.id, c);
+        Req r = dialogReq(c, "INVITE");
+        r.extra = contact() + ALLOW + "Content-Type: application/sdp\r\n";
+        r.body = sdp(c, "0 8");
+        c.invite = r;
+        listener.onCall("dialing", number, false, "");
+        send(r);
     }
 
-    public synchronized void answer() {
-        if (callId == null || !inboundCall) return;
-        send200Invite();
-        startRtp();
-        emit("incall", "");
+    private Req dialogReq(Call c, String method) {
+        Req r = new Req();
+        r.method = method; r.uri = c.target; r.from = c.local; r.to = c.remote; r.callId = c.id; r.call = c;
+        r.cseq = "ACK".equals(method) ? c.cseq : ++c.cseq;
+        return r;
     }
 
-    public synchronized void hangup() {
-        if (callId == null) { emit("ended", ""); return; }
-        try {
-            if (rtp != null) { rtp.stop(audio); rtp = null; }
-            try { if (rtpSock != null && !rtpSock.isClosed()) rtpSock.close(); } catch (Throwable ignored) {}
-            rtpSock = null;
-            // BYE
-            int cs = cseq++;
-            String branch = "z9hG4bK" + rand(10);
-            StringBuilder m = new StringBuilder();
-            m.append("BYE ").append(callToUri).append(" SIP/2.0\r\n");
-            m.append(via(branch));
-            m.append("Max-Forwards: 70\r\n");
-            m.append("From: <sip:").append(user).append("@").append(domain).append(">;tag=").append(callFromTag).append("\r\n");
-            m.append("To: <").append(callToUri).append(">").append(callToTag != null ? ";tag=" + callToTag : "").append("\r\n");
-            m.append("Call-ID: ").append(callId).append("\r\n");
-            m.append("CSeq: ").append(cs).append(" BYE\r\n");
-            m.append("Content-Length: 0\r\n\r\n");
-            send(m.toString());
-        } catch (Throwable ignored) {}
-        callId = null;
-        emit("ended", "");
-    }
-
-    // ---------------------------------------------------------------- receive
-
-    private void recvLoop() {
-        byte[] buf = new byte[4096];
-        DatagramPacket p = new DatagramPacket(buf, buf.length);
-        while (running) {
-            try { sock.receive(p); } catch (Throwable t) { if (!running) break; else continue; }
-            String msg = new String(buf, 0, p.getLength());
-            try { handle(msg); } catch (Throwable ignored) {}
+    private void onProvisional(Req r, Msg m) {
+        Call c = r.call;
+        if (c.cancelled) { sendCancel(c); return; }
+        if (m.code >= 180 && c == cur && "dialing".equals(c.state)) {
+            c.state = "ringing";
+            listener.onCall("ringing", c.number, false, "");
         }
     }
 
-    private void handle(String msg) {
-        String first = line(msg, 0);
-        Map<String, String> h = headers(msg);
-        String body = body(msg);
-        if (first.startsWith("SIP/2.0")) {
-            int code = Integer.parseInt(first.split(" ")[1]);
-            String cseqLine = h.getOrDefault("cseq", "");
-            if (cseqLine.endsWith("REGISTER")) handleRegResp(code, h);
-            else if (cseqLine.endsWith("INVITE")) handleInviteResp(code, h, body);
+    private void onInviteFinal(Req r, Msg m) {
+        Call c = r.call;
+        if (m.code >= 300) { finish(c, String.valueOf(m.code)); return; }
+        c.remote = m.get("to");
+        c.target = uriOf(m.get("contact"), c.target);
+        c.cseq = r.cseq;
+        Req ack = dialogReq(c, "ACK");
+        ack.auth = r.auth;
+        send(ack);
+        c.ackWire = ack.wire;
+        if (c.cancelled) { send(dialogReq(c, "BYE")); return; }  // پاسخ هم‌زمان با لغو رسید
+        if (!parseSdp(c, m.body)) { send(dialogReq(c, "BYE")); finish(c, "488"); return; }
+        activate(c);
+    }
+
+    private void ackFailure(Msg m, String branch, String cseq, Call c) {
+        String uri = c != null ? c.target : uriOf(m.get("to"), "sip:" + host);
+        transmit("ACK " + uri + " SIP/2.0\r\nVia: SIP/2.0/UDP " + localIp + ":" + sock.getLocalPort() + ";rport;branch=" + branch
+                + "\r\nMax-Forwards: 70\r\nFrom: " + m.get("from") + "\r\nTo: " + m.get("to") + "\r\nCall-ID: " + m.get("call-id")
+                + "\r\nCSeq: " + cseq + " ACK\r\nContent-Length: 0\r\n\r\n");
+    }
+
+    private void sendCancel(Call c) {
+        Req i = c.invite;
+        if (reqs.get(i.key()) != i || reqs.containsKey(i.branch + " CANCEL")) return;
+        Req r = new Req();
+        r.method = "CANCEL"; r.uri = i.uri; r.from = i.from; r.to = i.to; r.callId = i.callId;
+        r.cseq = i.cseq; r.branch = i.branch; r.call = c;
+        send(r);
+    }
+
+    private void activate(Call c) {
+        c.state = "active";
+        c.rtp = new RtpSession(c.rtpSock, audio.create());
+        c.rtp.setRemote(c.ip, c.port, c.payload);
+        c.rtp.setMuted(c.muted);
+        c.rtp.start();
+        listener.onCall("active", c.number, c.incoming, "");
+    }
+
+    private void answerNow() {
+        final Call c = cur;
+        if (c == null || !c.incoming || !"ringing".equals(c.state)) return;
+        c.lastResponse = response(c.offer, 200, "OK", c.local, contact() + ALLOW + "Content-Type: application/sdp\r\n", sdp(c, String.valueOf(c.payload)));
+        transmit(c.lastResponse);
+        activate(c);
+        repeatFinal(c, true, 500, 0);
+    }
+
+    /** پاسخ نهایی INVITE (قبول، رد یا لغو) تا رسیدن ACK تکرار می‌شود (UDP) */
+    private void repeatFinal(final Call c, final boolean ok, final long delay, final long total) {
+        later(delay, new Runnable() {
+            @Override
+            public void run() {
+                if (c.acked || (ok && c != cur)) return;
+                if (total > 32000) { if (!ok) return; send(dialogReq(c, "BYE")); finish(c, "timeout"); return; }
+                transmit(c.lastResponse);
+                repeatFinal(c, ok, Math.min(delay * 2, 4000), total + delay);
+            }
+        });
+    }
+
+    private void hangupNow() {
+        Call c = cur;
+        if ("active".equals(c.state)) send(dialogReq(c, "BYE"));
+        else if (c.incoming) {
+            c.lastResponse = response(c.offer, 486, "Busy Here", c.local, "", "");
+            transmit(c.lastResponse);
+            repeatFinal(c, false, 500, 0);
+        } else {
+            c.cancelled = true;
+            if (c.invite.provisional) sendCancel(c);   // وگرنه بعد از اولین پاسخ موقت
+        }
+        finish(c, "local");
+    }
+
+    private void finish(final Call c, String why) {
+        if (c.rtp != null) c.rtp.stop();
+        else if (c.rtpSock != null) c.rtpSock.close();
+        c.rtp = null;
+        // پیام‌های دیررس همین تماس هنوز باید پاسخ بگیرند
+        later(40000, new Runnable() { @Override public void run() { calls.remove(c.id); } });
+        if (c != cur) return;
+        cur = null;
+        c.state = "ended";
+        listener.onCall("ended", c.number, c.incoming, why);
+    }
+
+    // ---------------------------------------------------------------- incoming requests
+
+    private void handle(Msg m) {
+        if (m.code > 0) { onResponse(m); return; }
+        Call c = calls.get(m.get("call-id"));
+        switch (m.method) {
+            case "INVITE": onInvite(m, c); break;
+            case "ACK": if (c != null) c.acked = true; break;
+            case "BYE":
+                transmit(response(m, c == null ? 481 : 200, c == null ? "Call Does Not Exist" : "OK", null, "", ""));
+                if (c != null && c == cur) finish(c, "remote");
+                break;
+            case "CANCEL":
+                transmit(response(m, c == null ? 481 : 200, c == null ? "Call Does Not Exist" : "OK", c == null ? null : c.local, "", ""));
+                if (c != null && c == cur && c.incoming && "ringing".equals(c.state)) {
+                    c.lastResponse = response(c.offer, 487, "Request Terminated", c.local, "", "");
+                    transmit(c.lastResponse);
+                    repeatFinal(c, false, 500, 0);
+                    finish(c, "missed");
+                }
+                break;
+            case "OPTIONS": transmit(response(m, 200, "OK", null, ALLOW, "")); break;
+            default: transmit(response(m, 405, "Method Not Allowed", null, ALLOW, ""));
+        }
+    }
+
+    private void onInvite(Msg m, Call c) {
+        if (c != null) {
+            if (c.offer != null && c.offer.get("cseq").equals(m.get("cseq"))) { transmit(c.lastResponse); return; } // تکراری
+            if (c != cur || !"active".equals(c.state)) { transmit(response(m, 481, "Call Does Not Exist", null, "", "")); return; }
+            if (!m.body.isEmpty() && !parseSdp(c, m.body)) { transmit(response(m, 488, "Not Acceptable Here", null, "", "")); return; }
+            c.rtp.setRemote(c.ip, c.port, c.payload);
+            c.offer = m;
+            c.lastResponse = response(m, 200, "OK", null, contact() + "Content-Type: application/sdp\r\n", sdp(c, String.valueOf(c.payload)));
+            transmit(c.lastResponse);
             return;
         }
-        // request
-        String method = first.split(" ")[0];
-        if ("INVITE".equals(method)) handleIncoming(h, body, msg);
-        else if ("BYE".equals(method)) { reply(h, 200, "OK", msg); endCall(); }
-        else if ("CANCEL".equals(method)) { reply(h, 200, "OK", msg); endCall(); }
-        else if ("OPTIONS".equals(method)) reply(h, 200, "OK", msg);
-        else if ("ACK".equals(method)) { /* established */ }
+        String to = m.get("to") + ";tag=" + rand(10);
+        if (cur != null || stopping) { transmit(response(m, 486, "Busy Here", to, "", "")); return; }
+        c = new Call();
+        if (!parseSdp(c, m.body)) { transmit(response(m, 488, "Not Acceptable Here", to, "", "")); return; }
+        try { c.rtpSock = new DatagramSocket(); } catch (Exception e) { transmit(response(m, 500, "Server Error", to, "", "")); return; }
+        c.incoming = true;
+        c.state = "ringing";
+        c.id = m.get("call-id");
+        c.offer = m;
+        c.local = to;
+        c.remote = m.get("from");
+        c.target = uriOf(m.get("contact"), uriOf(c.remote, "sip:" + host));
+        Matcher n = Pattern.compile("sips?:([^@>;]+)@").matcher(c.remote);
+        c.number = n.find() ? n.group(1).replace("%23", "#").replace("%2B", "+") : "";
+        cur = c;
+        calls.put(c.id, c);
+        c.lastResponse = response(m, 180, "Ringing", c.local, contact(), "");
+        transmit(c.lastResponse);
+        listener.onCall("ringing", c.number, true, "");
     }
 
-    private void handleRegResp(int code, Map<String, String> h) {
-        if (code == 401 || code == 407) {
-            String auth = authFor("REGISTER", "sip:" + domain, h);
-            if (auth == null) { emit("error", "auth failed"); return; }
-            String branch = "z9hG4bK" + rand(10);
-            int cs = cseq++;
-            StringBuilder m = new StringBuilder();
-            m.append("REGISTER sip:").append(domain).append(" SIP/2.0\r\n");
-            m.append(via(branch)).append("Max-Forwards: 70\r\n");
-            m.append("From: <sip:").append(user).append("@").append(domain).append(">;tag=").append(fromTag).append("\r\n");
-            m.append("To: <sip:").append(user).append("@").append(domain).append(">\r\n");
-            m.append("Call-ID: ").append(regCallId).append("\r\n");
-            m.append("CSeq: ").append(cs).append(" REGISTER\r\n");
-            m.append("Contact: <sip:").append(user).append("@").append(localIp).append(":").append(localPort).append(">\r\n");
-            m.append(auth);
-            m.append("Expires: 120\r\nUser-Agent: nsms\r\nContent-Length: 0\r\n\r\n");
-            send(m.toString());
-        } else if (code == 200) {
-            emit("registered", "");
-        } else if (code >= 400) {
-            emit("error", "register " + code);
+    private String response(Msg m, int code, String reason, String to, String extra, String body) {
+        StringBuilder b = new StringBuilder("SIP/2.0 " + code + " " + reason + "\r\n");
+        for (String v : m.all("via")) b.append("Via: ").append(v).append("\r\n");
+        for (String v : m.all("record-route")) b.append("Record-Route: ").append(v).append("\r\n");
+        if (to == null) to = m.get("to").contains("tag=") ? m.get("to") : m.get("to") + ";tag=" + rand(10);
+        return b.append("From: ").append(m.get("from")).append("\r\nTo: ").append(to)
+                .append("\r\nCall-ID: ").append(m.get("call-id")).append("\r\nCSeq: ").append(m.get("cseq")).append("\r\n")
+                .append(extra).append("User-Agent: nsms\r\nContent-Length: ").append(body.getBytes(UTF8).length)
+                .append("\r\n\r\n").append(body).toString();
+    }
+
+    // ---------------------------------------------------------------- SDP
+
+    private String sdp(Call c, String formats) {
+        long id = System.currentTimeMillis() / 1000;
+        StringBuilder b = new StringBuilder("v=0\r\no=- " + id + " " + id + " IN IP4 " + localIp + "\r\ns=nsms\r\nc=IN IP4 " + localIp
+                + "\r\nt=0 0\r\nm=audio " + c.rtpSock.getLocalPort() + " RTP/AVP " + formats + "\r\n");
+        for (String f : formats.split(" ")) b.append("0".equals(f) ? "a=rtpmap:0 PCMU/8000\r\n" : "a=rtpmap:8 PCMA/8000\r\n");
+        return b.append("a=ptime:20\r\na=sendrecv\r\n").toString();
+    }
+
+    private static boolean parseSdp(Call c, String s) {
+        Matcher m = Pattern.compile("(?m)^m=audio (\\d+) RTP/AVP ([\\d ]+)").matcher(s);
+        if (!m.find()) return false;
+        // نشانی بخش صدا بر نشانی کل نشست مقدم است
+        Matcher ip = Pattern.compile("(?m)^c=IN IP4 ([0-9.]+)").matcher(s);
+        if (!ip.find(m.end()) && !ip.find(0)) return false;
+        for (String f : m.group(2).trim().split(" +")) {
+            if (!"0".equals(f) && !"8".equals(f)) continue;
+            try { c.ip = InetAddress.getByName(ip.group(1)); } catch (Exception e) { return false; }
+            c.port = Integer.parseInt(m.group(1));
+            c.payload = Integer.parseInt(f);
+            return c.port > 0 && c.port < 65536;
         }
-    }
-
-    private void handleInviteResp(int code, Map<String, String> h, String body) {
-        String to = h.getOrDefault("to", "");
-        Matcher tt = Pattern.compile("tag=([^;\\s]+)").matcher(to);
-        if (tt.find()) callToTag = tt.group(1);
-        if (code == 401 || code == 407) {
-            String auth = authFor("INVITE", callToUri, h);
-            callCseq = cseq++;
-            callViaBranch = "z9hG4bK" + rand(10);
-            // ACK the error, then re-INVITE with auth
-            ackError(h);
-            if (auth != null) sendInvite(auth, null);
-        } else if (code == 180 || code == 183) {
-            emit("ringing", "");
-        } else if (code == 200) {
-            parseRemoteSdp(body);
-            sendAck();
-            startRtp();
-            emit("incall", "");
-        } else if (code >= 400) {
-            sendAck();
-            endCall();
-            emit("ended", "code " + code);
-        }
-    }
-
-    private void handleIncoming(Map<String, String> h, String body, String raw) {
-        callId = h.getOrDefault("call-id", "");
-        callFromTag = rand(8);
-        String from = h.getOrDefault("from", "");
-        Matcher ft = Pattern.compile("tag=([^;\\s]+)").matcher(from);
-        callToTag = callFromTag; // our tag toward caller
-        callToUri = contactUri(h.getOrDefault("contact", from));
-        inboundCall = true;
-        storeInviteDialog(h);
-        parseRemoteSdp(body);
-        openRtpSock();
-        reply(h, 180, "Ringing", raw);
-        String caller = displayNumber(from);
-        emit("incoming", caller);
-    }
-
-    // ---------------------------------------------------------------- media/SDP
-
-    private String remoteRtpIp; private int remoteRtpPort; private int remotePayload;
-    private Map<String, String> inviteDialog = new HashMap<>();
-
-    private void storeInviteDialog(Map<String, String> h) {
-        inviteDialog.clear();
-        inviteDialog.put("via", h.getOrDefault("via", ""));
-        inviteDialog.put("from", h.getOrDefault("from", ""));
-        inviteDialog.put("to", h.getOrDefault("to", ""));
-        inviteDialog.put("cseq", h.getOrDefault("cseq", "1 INVITE"));
-    }
-
-    private void parseRemoteSdp(String sdp) {
-        if (sdp == null) return;
-        Matcher c = Pattern.compile("c=IN IP4 ([0-9.]+)").matcher(sdp);
-        if (c.find()) remoteRtpIp = c.group(1);
-        Matcher mm = Pattern.compile("m=audio (\\d+) RTP/AVP ([\\d ]+)").matcher(sdp);
-        if (mm.find()) {
-            remoteRtpPort = Integer.parseInt(mm.group(1));
-            String[] pts = mm.group(2).trim().split(" ");
-            remotePayload = 0;
-            for (String s : pts) { int v = Integer.parseInt(s.trim()); if (v == 0 || v == 8) { remotePayload = v; break; } }
-        }
-    }
-
-    private void openRtpSock() {
-        try {
-            if (rtpSock == null || rtpSock.isClosed()) {
-                rtpSock = new DatagramSocket();
-                rtpLocalPort = rtpSock.getLocalPort();
-            }
-        } catch (Throwable t) { emit("error", "rtp socket"); }
-    }
-
-    private String buildSdp(int rtpPort) {
-        long sid = Math.abs(rnd.nextLong()) % 1000000000L;
-        return "v=0\r\n" +
-                "o=- " + sid + " " + sid + " IN IP4 " + localIp + "\r\n" +
-                "s=nsms\r\n" +
-                "c=IN IP4 " + localIp + "\r\n" +
-                "t=0 0\r\n" +
-                "m=audio " + rtpPort + " RTP/AVP 0 8\r\n" +
-                "a=rtpmap:0 PCMU/8000\r\n" +
-                "a=rtpmap:8 PCMA/8000\r\n" +
-                "a=sendrecv\r\n";
-    }
-
-    private void startRtp() {
-        if (remoteRtpIp == null || rtpSock == null) { emit("error", "no media"); return; }
-        try {
-            rtp = new RtpSession(rtpSock, InetAddress.getByName(remoteRtpIp), remoteRtpPort, remotePayload);
-            rtp.start(audio);
-        } catch (Throwable t) { emit("error", "media " + t.getMessage()); }
-    }
-
-    private void send200Invite() {
-        String sdp = buildSdp(rtpLocalPort);
-        StringBuilder m = new StringBuilder();
-        m.append("SIP/2.0 200 OK\r\n");
-        m.append(inviteDialog.get("via")).append("\r\n");
-        m.append("From: ").append(inviteDialog.get("from")).append("\r\n");
-        m.append("To: ").append(inviteDialog.get("to")).append(";tag=").append(callToTag).append("\r\n");
-        m.append("Call-ID: ").append(callId).append("\r\n");
-        m.append("CSeq: ").append(inviteDialog.get("cseq")).append("\r\n");
-        m.append("Contact: <sip:").append(user).append("@").append(localIp).append(":").append(localPort).append(">\r\n");
-        m.append("Content-Type: application/sdp\r\n");
-        m.append("Content-Length: ").append(sdp.getBytes().length).append("\r\n\r\n");
-        m.append(sdp);
-        send(m.toString());
-    }
-
-    private void sendAck() {
-        String branch = "z9hG4bK" + rand(10);
-        StringBuilder m = new StringBuilder();
-        m.append("ACK ").append(callToUri).append(" SIP/2.0\r\n");
-        m.append(via(branch)).append("Max-Forwards: 70\r\n");
-        m.append("From: <sip:").append(user).append("@").append(domain).append(">;tag=").append(callFromTag).append("\r\n");
-        m.append("To: <").append(callToUri).append(">").append(callToTag != null ? ";tag=" + callToTag : "").append("\r\n");
-        m.append("Call-ID: ").append(callId).append("\r\n");
-        m.append("CSeq: ").append(callCseq).append(" ACK\r\n");
-        m.append("Content-Length: 0\r\n\r\n");
-        send(m.toString());
-    }
-
-    private void ackError(Map<String, String> h) {
-        StringBuilder m = new StringBuilder();
-        m.append("ACK ").append(callToUri).append(" SIP/2.0\r\n");
-        m.append(via(callViaBranch)).append("Max-Forwards: 70\r\n");
-        m.append("From: <sip:").append(user).append("@").append(domain).append(">;tag=").append(callFromTag).append("\r\n");
-        m.append("To: ").append(h.getOrDefault("to", "")).append("\r\n");
-        m.append("Call-ID: ").append(callId).append("\r\n");
-        m.append("CSeq: ").append(callCseq).append(" ACK\r\n");
-        m.append("Content-Length: 0\r\n\r\n");
-        send(m.toString());
-    }
-
-    private void reply(Map<String, String> h, int code, String reason, String raw) {
-        StringBuilder m = new StringBuilder();
-        m.append("SIP/2.0 ").append(code).append(" ").append(reason).append("\r\n");
-        m.append("Via: ").append(h.getOrDefault("via", "")).append("\r\n");
-        m.append("From: ").append(h.getOrDefault("from", "")).append("\r\n");
-        m.append("To: ").append(h.getOrDefault("to", "")).append(code >= 180 && code < 300 && inboundCall ? ";tag=" + callToTag : "").append("\r\n");
-        m.append("Call-ID: ").append(h.getOrDefault("call-id", "")).append("\r\n");
-        m.append("CSeq: ").append(h.getOrDefault("cseq", "")).append("\r\n");
-        m.append("Content-Length: 0\r\n\r\n");
-        send(m.toString());
-    }
-
-    private void endCall() {
-        if (rtp != null) { try { rtp.stop(audio); } catch (Throwable ignored) {} rtp = null; }
-        try { if (rtpSock != null && !rtpSock.isClosed()) rtpSock.close(); } catch (Throwable ignored) {}
-        rtpSock = null;
-        callId = null;
-        emit("ended", "");
+        return false;
     }
 
     // ---------------------------------------------------------------- helpers
 
-    private String via(String branch) {
-        return "Via: SIP/2.0/UDP " + localIp + ":" + localPort + ";branch=" + branch + ";rport\r\n";
-    }
+    private static final String ALLOW = "Allow: INVITE, ACK, CANCEL, BYE, OPTIONS\r\n";
 
-    private String authFor(String method, String uri, Map<String, String> h) {
-        String hdr = h.get("www-authenticate");
-        String respHeader = "Authorization: ";
-        if (hdr == null) { hdr = h.get("proxy-authenticate"); respHeader = "Proxy-Authorization: "; }
-        if (hdr == null) return null;
+    private String contact() { return "Contact: <sip:" + user + "@" + localIp + ":" + sock.getLocalPort() + ">\r\n"; }
+
+    private String authFor(Req r, Msg m) {
+        String hdr = m.challenge();
         String realm = attr(hdr, "realm"), nonce = attr(hdr, "nonce"), qop = attr(hdr, "qop"), opaque = attr(hdr, "opaque");
-        String ha1 = md5(user + ":" + realm + ":" + pass);
-        String ha2 = md5(method + ":" + uri);
-        String response, extra = "";
-        if (qop != null && qop.contains("auth")) {
-            String nc = "00000001", cnonce = rand(8);
-            response = md5(ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":auth:" + ha2);
-            extra = ", qop=auth, nc=" + nc + ", cnonce=\"" + cnonce + "\"";
-        } else {
-            response = md5(ha1 + ":" + nonce + ":" + ha2);
-        }
-        return respHeader + "Digest username=\"" + user + "\", realm=\"" + realm + "\", nonce=\"" + nonce +
-                "\", uri=\"" + uri + "\", response=\"" + response + "\", algorithm=MD5" +
-                (opaque != null ? ", opaque=\"" + opaque + "\"" : "") + extra + "\r\n";
+        if (realm == null || nonce == null) return null;
+        String ha1 = md5(user + ":" + realm + ":" + pass), ha2 = md5(r.method + ":" + r.uri), tail = "", resp;
+        if (qop != null) {
+            String cnonce = rand(16);
+            resp = md5(ha1 + ":" + nonce + ":00000001:" + cnonce + ":auth:" + ha2);
+            tail = ", qop=auth, nc=00000001, cnonce=\"" + cnonce + "\"";
+        } else resp = md5(ha1 + ":" + nonce + ":" + ha2);
+        return (m.code == 407 ? "Proxy-Authorization" : "Authorization") + ": Digest username=\"" + user + "\", realm=\"" + realm
+                + "\", nonce=\"" + nonce + "\", uri=\"" + r.uri + "\", response=\"" + resp + "\", algorithm=MD5"
+                + (opaque == null ? "" : ", opaque=\"" + opaque + "\"") + tail + "\r\n";
     }
 
     private static String attr(String s, String k) {
-        Matcher m = Pattern.compile(k + "=\"?([^\",]+)\"?").matcher(s);
-        return m.find() ? m.group(1) : null;
+        Matcher m = Pattern.compile("(?i)(?:^|[\\s,])" + k + "\\s*=\\s*(?:\"([^\"]*)\"|([^\\s,]+))").matcher(s);
+        return m.find() ? (m.group(1) != null ? m.group(1) : m.group(2)) : null;
     }
 
-    private static String contactUri(String s) {
-        Matcher m = Pattern.compile("<([^>]+)>").matcher(s);
+    private static String uriOf(String h, String def) {
+        Matcher m = Pattern.compile("<([^>]+)>").matcher(h);
         if (m.find()) return m.group(1);
-        return s.trim();
+        return h.startsWith("sip:") ? h.split(";")[0].trim() : def;
     }
 
-    private static String displayNumber(String from) {
-        Matcher m = Pattern.compile("sip:([^@>]+)@").matcher(from);
-        return m.find() ? m.group(1) : from;
-    }
-
-    private void send(String msg) {
-        try {
-            byte[] b = msg.getBytes();
-            sock.send(new DatagramPacket(b, b.length, serverAddr, port));
-        } catch (Throwable t) { emit("error", String.valueOf(t.getMessage())); }
-    }
-
-    private void emit(String state, String info) { if (listener != null) listener.onEvent(state, info); }
+    private String newBranch() { return "z9hG4bK" + rand(16); }
 
     private String rand(int n) {
-        String c = "0123456789abcdef";
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < n; i++) b.append(c.charAt(rnd.nextInt(c.length())));
+        for (int i = 0; i < n; i++) b.append("0123456789abcdef".charAt(rnd.nextInt(16)));
         return b.toString();
-    }
-
-    private static String line(String msg, int i) {
-        String[] ls = msg.split("\r\n");
-        return i < ls.length ? ls[i] : "";
-    }
-
-    private static Map<String, String> headers(String msg) {
-        Map<String, String> h = new HashMap<>();
-        String[] ls = msg.split("\r\n");
-        for (int i = 1; i < ls.length; i++) {
-            if (ls[i].isEmpty()) break;
-            int c = ls[i].indexOf(':');
-            if (c < 0) continue;
-            String k = ls[i].substring(0, c).trim().toLowerCase(Locale.ROOT);
-            String v = ls[i].substring(c + 1).trim();
-            if (!h.containsKey(k)) h.put(k, v);
-        }
-        return h;
-    }
-
-    private static String body(String msg) {
-        int i = msg.indexOf("\r\n\r\n");
-        return i < 0 ? "" : msg.substring(i + 4);
     }
 
     private static String md5(String s) {
         try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
-            byte[] d = md.digest(s.getBytes("UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            for (byte x : d) sb.append(String.format("%02x", x));
-            return sb.toString();
-        } catch (Exception e) { return ""; }
+            StringBuilder b = new StringBuilder();
+            for (byte x : MessageDigest.getInstance("MD5").digest(s.getBytes(UTF8))) b.append(String.format(Locale.ROOT, "%02x", x & 0xFF));
+            return b.toString();
+        } catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    /** یک پیام SIP تجزیه‌شده */
+    private static final class Msg {
+        private static final String[][] COMPACT = {{"v", "via"}, {"f", "from"}, {"t", "to"}, {"i", "call-id"}, {"m", "contact"}, {"l", "content-length"}, {"c", "content-type"}};
+        final Map<String, List<String>> h = new HashMap<>();
+        final String body;
+        String method = "";
+        int code;
+
+        Msg(String raw) {
+            int e = raw.indexOf("\r\n\r\n");
+            body = e < 0 ? "" : raw.substring(e + 4);
+            String[] ls = (e < 0 ? raw : raw.substring(0, e)).split("\r\n(?![ \t])");
+            String[] first = ls[0].split(" ");
+            if (ls[0].startsWith("SIP/2.0 ")) code = Integer.parseInt(first[1]); else method = first[0];
+            for (int i = 1; i < ls.length; i++) {
+                int c = ls[i].indexOf(':');
+                if (c < 0) continue;
+                String k = ls[i].substring(0, c).trim().toLowerCase(Locale.ROOT);
+                for (String[] s : COMPACT) if (s[0].equals(k)) k = s[1];
+                List<String> l = h.get(k);
+                if (l == null) h.put(k, l = new ArrayList<>());
+                l.add(ls[i].substring(c + 1).trim());
+            }
+        }
+
+        List<String> all(String k) { List<String> l = h.get(k); return l == null ? new ArrayList<String>() : l; }
+        String get(String k) { List<String> l = h.get(k); return l == null ? "" : l.get(0); }
+
+        /** چالش Digest با MD5 (ممکن است سرور چند الگوریتم پیشنهاد کند) */
+        String challenge() {
+            for (String v : all(code == 407 ? "proxy-authenticate" : "www-authenticate")) {
+                String a = attr(v, "algorithm");
+                if (a == null || "MD5".equalsIgnoreCase(a)) return v;
+            }
+            return "";
+        }
     }
 }

@@ -180,6 +180,37 @@
       </div>
     </div>
 
+    <div class="card" id="sip-card">
+      <div class="card__title">خط SIP (تماس اینترنتی)</div>
+      <div class="callout">
+        با این خط، گوشی از راه سرور SIP شما تماس می‌گیرد و جواب می‌دهد. تیل‌اسکیل باید روی گوشی روشن باشد.
+        نام کاربری و رمز همان است که روی سرور SIP برای این گوشی تعریف شده؛ پنل مدیریت رمز را نشان نمی‌دهد.
+      </div>
+      <label class="switch-row">
+        <span><b>خط SIP روشن باشد</b><small>در پس‌زمینه وصل می‌ماند تا تماس ورودی زنگ بخورد؛ مصرف باتری را کمی بالا می‌برد</small></span>
+        <input type="checkbox" id="sip-on" class="switch">
+      </label>
+      <label class="field">
+        <span>آدرس سرور</span>
+        <input id="sip-host" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="100.91.61.81">
+      </label>
+      <label class="field">
+        <span>پورت (UDP)</span>
+        <input id="sip-port" type="tel" dir="ltr" inputmode="numeric" maxlength="5" placeholder="5060">
+      </label>
+      <label class="field">
+        <span>نام کاربری</span>
+        <input id="sip-user" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gateway">
+      </label>
+      <label class="field">
+        <span>رمز</span>
+        <input id="sip-pass" type="password" dir="ltr" autocomplete="off" spellcheck="false">
+      </label>
+      <button class="row" id="sip-save" type="button">
+        <div class="row__main"><div class="row__title">ذخیره و اتصال</div><div class="row__sub" id="sip-status">خاموش</div></div>
+      </button>
+    </div>
+
     <div class="card">
       <div class="card__title">خط API (نواتل)</div>
       <label class="field">
@@ -263,7 +294,7 @@
         <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
       </button>
     </div>
-    <p class="version">نسخه ۴٫۶</p>
+    <p class="version">نسخه ۴٫۷</p>
   </main>
 </section>
 
