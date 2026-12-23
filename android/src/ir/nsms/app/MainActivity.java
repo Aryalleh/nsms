@@ -29,6 +29,8 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -53,6 +55,9 @@ public class MainActivity extends Activity {
     private static final int REQ_CONTACTS = 7;
     private static final int REQ_SMS = 8;
     private static final int REQ_NOTIF = 9;
+    private static final int REQ_CAMERA = 11;
+    private PermissionRequest pendingCamReq;
+    private int pendingCamCb = -1;
     /** آیا اپ روی صفحه است؟ (در این حالت اعلان پس‌زمینه نشان داده نمی‌شود) */
     static volatile boolean foreground = false;
     private boolean pageReady = false;
@@ -94,6 +99,28 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 deliverOpen();
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        for (String r : request.getResources()) {
+                            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                                if (granted(Manifest.permission.CAMERA)) {
+                                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                                } else {
+                                    pendingCamReq = request;
+                                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                                }
+                                return;
+                            }
+                        }
+                        request.deny();
+                    }
+                });
             }
         });
         pendingOpen = getIntent() == null ? null : getIntent().getStringExtra("open");
@@ -312,6 +339,16 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == REQ_CAMERA) {
+            boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            if (pendingCamReq != null) {
+                if (ok) pendingCamReq.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                else pendingCamReq.deny();
+                pendingCamReq = null;
+            }
+            if (pendingCamCb >= 0) { resolve(pendingCamCb, "{\"granted\":" + ok + "}"); pendingCamCb = -1; }
+            return;
+        }
         if (code == REQ_NOTIF) {
             if (pendingNotifCb >= 0) resolve(pendingNotifCb, "{\"granted\":" + notifGranted() + "}");
             pendingNotifCb = -1;
@@ -527,6 +564,19 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void callState(final int id) { resolve(id, Telephony.state(MainActivity.this).toString()); }
+
+        /** اجازه دوربین برای اسکن کد QR */
+        @JavascriptInterface
+        public void requestCamera(final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (granted(Manifest.permission.CAMERA)) { resolve(id, "{\"granted\":true}"); return; }
+                    pendingCamCb = id;
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                }
+            });
+        }
 
         /** nsms را «برنامه تلفن پیش‌فرض» کند تا کنترل کامل خروجی صدا و قطع تماس ممکن شود */
         @JavascriptInterface

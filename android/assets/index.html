@@ -153,6 +153,7 @@
         <button class="row" id="link-code-row" type="button">
           <div class="row__main"><div class="row__title"><bdi dir="ltr" id="link-code"></bdi></div><div class="row__sub">کد اتصال مستقیم؛ در گوشی دیگر وارد کنید (لمس برای کپی)</div></div>
         </button>
+        <div class="qr-wrap"><img id="link-qr" alt="کد QR اتصال" hidden><div class="qr-cap">این کد QR را با «اسکن QR» روی گوشی دیگر بخوانید</div></div>
         <button class="row" id="link-renew" type="button">
           <div class="row__main"><div class="row__title">ساخت کد تازه</div><div class="row__sub" id="link-share-status"></div></div>
         </button>
@@ -169,6 +170,7 @@
           <span>کد اتصال گوشی دیگر</span>
           <input id="link-peer" type="text" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM-NPQR">
         </label>
+        <button class="btn btn--tonal" id="link-scan" type="button">اسکن QR گوشی دیگر</button>
         <button class="row" id="link-check" type="button">
           <div class="row__main"><div class="row__title">بررسی اتصال</div><div class="row__sub" id="link-use-status"></div></div>
         </button>
@@ -258,17 +260,25 @@
         <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
       </button>
     </div>
-    <p class="version">نسخه ۴٫۲</p>
+    <p class="version">نسخه ۴٫۳</p>
   </main>
 </section>
 
 <!-- ===================== شیت و دیالوگ ===================== -->
 <div class="call-bar" id="call-bar" hidden></div>
+<div class="scanner" id="scanner" hidden>
+  <video id="scan-video" playsinline muted></video>
+  <div class="scan-frame"></div>
+  <div class="scan-hint" id="scan-hint">کد QR را در کادر قرار دهید</div>
+  <button class="scan-close" id="scan-close" type="button">بستن</button>
+</div>
 <div class="scrim" id="scrim" hidden></div>
 <div class="sheet" id="sheet" hidden></div>
 <div class="dialog" id="dialog" hidden></div>
 <div class="snackbar" id="snackbar" hidden></div>
 
+<script src="vendor/qrcode.js"></script>
+<script src="vendor/jsQR.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

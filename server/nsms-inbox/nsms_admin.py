@@ -32,21 +32,24 @@ class Admin:
         self.lock = threading.Lock()
         self.sessions = {}      # sha256(token) -> expiry
         self.fails = []         # (time, address)
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin.html"), encoding="utf-8") as f:
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "admin.html"), encoding="utf-8") as f:
             self.html = f.read()
+        with open(os.path.join(here, "qrcode.js"), encoding="utf-8") as f:
+            self.html = self.html.replace("__QRCODE_JS__", f.read())
         self.ops = {n[3:]: getattr(self, n) for n in dir(self) if n.startswith("op_")}
 
     # ------------------------------------------------------------ http
 
     def page(self, h):
         nonce = secrets.token_urlsafe(16)
-        data = self.html.replace("__NONCE__", nonce).encode()
+        data = self.html.replace("__NONCE__", nonce).encode()  # qrcode.js already inlined at load
         h.send_response(200)
         h.send_header("content-type", "text/html; charset=utf-8")
         h.send_header("content-length", str(len(data)))
         h.send_header("cache-control", "no-store")
         h.send_header("content-security-policy",
-                      "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; "
+                      "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; img-src data:; "
                       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'" % (nonce, nonce))
         h.send_header("x-content-type-options", "nosniff")
         h.send_header("referrer-policy", "no-referrer")

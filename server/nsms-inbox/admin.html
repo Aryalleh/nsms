@@ -43,6 +43,7 @@ form label.full { flex-basis:100%; } input, select, textarea { width:100%; color
 code { background:var(--soft); padding:6px 10px; border-radius:8px; display:block; direction:ltr; text-align:left; overflow-wrap:anywhere; user-select:all; }
 #login { max-width:360px; margin:14vh auto 0; }
 #msg { position:fixed; bottom:16px; inset-inline:16px; margin:auto; max-width:420px; background:var(--text); color:var(--bg); padding:10px 16px; border-radius:10px; }
+.qr img{width:190px;height:190px;background:#fff;padding:8px;border-radius:10px;image-rendering:pixelated}
 </style>
 </head>
 <body>
@@ -64,10 +65,13 @@ code { background:var(--soft); padding:6px 10px; border-radius:8px; display:bloc
 <main id="t-api"><section class="card"><h2>پیامک‌های دریافتی خط API، ۷ روز اخیر</h2><div id="inbox"></div></section></main>
 <main id="t-keys"><section class="card"><h2>کلید تازه</h2><p class="dim">برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا اگر لازم شد فقط همان را باطل کنید. هر کلید می‌تواند پیامک بفرستد و بخواند.</p>
   <form id="f-key"><label>نام<input id="k-name" maxlength="60" required placeholder="مثلاً گوشی خانه"></label><button class="p">ساخت کلید</button></form>
-  <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود. آن را در «کلید سرویس» اپ وارد کنید:</p><code id="k-val"></code></div></section>
+  <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود. آن را در «کلید سرویس» اپ وارد کنید:</p><code id="k-val"></code>
+    <p class="dim">یا در اپ «گوشی دیگر ← اسکن QR» را بزنید و این کد را بخوانید تا آدرس سرور و کلید با هم تنظیم شوند:</p>
+    <div id="k-qr" class="qr"></div></div></section>
   <section class="card"><h2>کلیدها</h2><div id="keys"></div></section></main>
 </div>
 <div id="msg" role="status" hidden></div>
+<script nonce="__NONCE__">__QRCODE_JS__</script>
 <script nonce="__NONCE__">
 'use strict';
 // SMS text and names come from outside: only ever put them on the page with textContent.
@@ -188,7 +192,16 @@ $('#f-send').addEventListener('submit', run(async () => {
   finally { btn.disabled = false; }
   for (let i = 0; i < 30 && tab === 'send' && await jobs(); i++) await new Promise((r) => setTimeout(r, 2000));
 }));
-$('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value }); $('#k-name').value = ''; $('#k-val').textContent = r.key; $('#newkey').hidden = false; await keys(); }));
+function keyQr(key) {
+  const box = $('#k-qr'); box.textContent = '';
+  if (!window.qrcode) return;
+  const svc = location.origin + location.pathname.replace(/\/admin\/?$/, '');
+  try {
+    const q = qrcode(0, 'M'); q.addData('nsms://p?u=' + encodeURIComponent(svc) + '&k=' + encodeURIComponent(key)); q.make();
+    const img = el('img', { alt: 'کد QR اتصال' }); img.src = q.createDataURL(5, 2); box.appendChild(img);
+  } catch (e) { /* ignore */ }
+}
+$('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value }); $('#k-name').value = ''; $('#k-val').textContent = r.key; keyQr(r.key); $('#newkey').hidden = false; await keys(); }));
 setInterval(() => { if (!document.hidden && !$('#app').hidden && tab === 'home') load().catch(() => {}); }, 15000);
 load().catch(() => show(false));
 </script>

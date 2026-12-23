@@ -488,6 +488,76 @@ function renderLink() {
   const word = (v) => (v === 'ok' ? 'آماده' : v ? `خطا (${v})` : '…');
   $('#link-share-status').textContent = [l.mode !== 'direct' && `سرور: ${word(st.server)}`, l.mode !== 'server' && `مستقیم: ${word(st.direct)}`].filter(Boolean).join('، ');
   $('#link-use-status').textContent = linkState || 'برای بررسی لمس کنید';
+  renderPairQr();
+}
+function renderPairQr() {
+  const img = $('#link-qr'), l = state.settings.link, code = linkInfo.code || '';
+  if (!img) return;
+  if (!(l.share && code && window.qrcode)) { img.hidden = true; return; }
+  let pl = 'nsms://p?c=' + encodeURIComponent(code) + '&n=' + encodeURIComponent((l.name || '').slice(0, 40));
+  const u = (state.settings.svcUrl || '').trim(), k = (state.settings.svcKey || '').trim();
+  if (u && k && l.mode !== 'direct') pl += '&u=' + encodeURIComponent(u) + '&k=' + encodeURIComponent(k);
+  try {
+    const q = qrcode(0, 'M'); q.addData(pl); q.make();
+    img.src = q.createDataURL(5, 2); img.hidden = false;
+  } catch (e) {
+    try { const q = qrcode(0, 'M'); q.addData('nsms://p?c=' + encodeURIComponent(code)); q.make(); img.src = q.createDataURL(5, 2); img.hidden = false; }
+    catch (x) { img.hidden = true; }
+  }
+}
+
+// یک اسکن، تنظیم کامل: کد اتصال مستقیم و/یا آدرس و کلید سرور
+function applyPairPayload(text) {
+  if (typeof text !== 'string' || text.indexOf('nsms://p?') !== 0) return false;
+  let p;
+  try { p = new URLSearchParams(text.slice(9)); } catch (e) { return false; }
+  const c = (p.get('c') || '').toUpperCase().replace(/[^A-Z0-9-]/g, ''), u = (p.get('u') || '').trim(), k = (p.get('k') || '').trim();
+  if (!c && !(u && /^https?:\/\//.test(u) && k)) return false;
+  state.settings.link.use = true;
+  const uc = $('#link-use'); if (uc) uc.checked = true;
+  if (c) { state.settings.link.peerCode = c; const pe = $('#link-peer'); if (pe) pe.value = c; }
+  if (u && /^https?:\/\//.test(u) && k) {
+    state.settings.svcUrl = u; state.settings.svcKey = k;
+    state.settings.link.mode = c ? 'auto' : 'server';
+    const uu = $('#set-svc-url'), kk = $('#set-svc-key'); if (uu) uu.value = u; if (kk) kk.value = k;
+  }
+  save(true); syncInboxConfig(); linkChanged(); askNotifPerm();
+  setTimeout(() => fetchLink(true), 600);
+  return true;
+}
+
+let scanStream = null, scanRAF = 0;
+async function openScanner() {
+  if (!native || !native.requestCamera) { snack('اسکن فقط در اپ اندروید کار می‌کند'); return; }
+  const ok = await callNative('requestCamera');
+  if (!ok || !ok.granted) { snack('اجازه دوربین داده نشد'); return; }
+  try { scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch (e) { snack('دوربین باز نشد'); return; }
+  const v = $('#scan-video'); v.srcObject = scanStream;
+  try { await v.play(); } catch (e) { /* ignore */ }
+  $('#scanner').hidden = false;
+  const cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+  const tick = () => {
+    if (!scanStream) return;
+    if (v.readyState >= 2 && v.videoWidth) {
+      cv.width = v.videoWidth; cv.height = v.videoHeight;
+      ctx.drawImage(v, 0, 0, cv.width, cv.height);
+      try {
+        const d = ctx.getImageData(0, 0, cv.width, cv.height);
+        const res = window.jsQR && jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
+        if (res && applyPairPayload(res.data)) { stopScanner(); snack('اتصال از روی QR تنظیم شد'); return; }
+      } catch (e) { /* ignore frame */ }
+    }
+    scanRAF = requestAnimationFrame(tick);
+  };
+  scanRAF = requestAnimationFrame(tick);
+}
+function stopScanner() {
+  if (scanRAF) cancelAnimationFrame(scanRAF);
+  scanRAF = 0;
+  if (scanStream) { scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; }
+  const v = $('#scan-video'); if (v) v.srcObject = null;
+  $('#scanner').hidden = true;
 }
 function openLinkSettings() {
   const l = state.settings.link;
@@ -516,10 +586,10 @@ $('#link-share').addEventListener('change', async (e) => {
   linkChanged();
   if (e.target.checked && native && native.askBattery) native.askBattery();
 });
-$('#link-use').addEventListener('change', (e) => {
+$('#link-use').addEventListener('change', async (e) => {
   state.settings.link.use = e.target.checked;
   linkChanged();
-  if (e.target.checked) setTimeout(() => fetchLink(true), 800);
+  if (e.target.checked) { await askNotifPerm(); setTimeout(() => fetchLink(true), 800); }
 });
 $('#link-mode').addEventListener('click', (e) => {
   const b = e.target.closest('[data-lm]');
@@ -764,6 +834,7 @@ function go(name, extra) {
   show(route, 'fwd');
 }
 function goBack() {
+  if (!$('#scanner').hidden) { stopScanner(); return true; }
   if (closeOverlays()) return true;
   if (stack.length <= 1) return false;
   if (document.activeElement) document.activeElement.blur();
@@ -1377,7 +1448,7 @@ setTimeout(() => {
     if (m.jid) deliver(m.key, m); else { m.status = 'failed'; m.error = 'ارسال قطع شد'; }
   }
 }, 1200);
-if (native && native.notifAllowed && state.settings.bg && inboxMode() && !native.notifAllowed() && !localStorage.getItem('nsms.notifAsked')) {
+if (native && native.notifAllowed && ((state.settings.bg && inboxMode()) || state.settings.link.use) && !native.notifAllowed() && !localStorage.getItem('nsms.notifAsked')) {
   try { localStorage.setItem('nsms.notifAsked', '1'); } catch (e) { /* ignore */ }
   askNotifPerm();
 }
@@ -1387,3 +1458,7 @@ refreshLines().then(() => {
     requestPerms();
   }
 });
+
+$('#link-scan').addEventListener('click', openScanner);
+$('#scan-close').addEventListener('click', stopScanner);
+window.addEventListener('pagehide', stopScanner);
