@@ -27,9 +27,9 @@ log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, clean_body, env_file=None):
+    def __init__(self, password, gateway, panel, clean_body, pw_file=None):
         self.password, self.gw, self.panel, self.clean_body = password.encode(), gateway, panel, clean_body
-        self.env_file = env_file or os.environ.get("NSMS_ENV_FILE", "/etc/nsms-inbox.env")
+        self.pw_file = pw_file   # فایل قابل‌نوشتن در پوشهٔ وضعیت سرویس؛ هنگام تغییر رمز بازنویسی می‌شود
         self.started = time.time()
         self.lock = threading.Lock()
         self.sessions = {}      # sha256(token) -> expiry
@@ -205,31 +205,22 @@ class Admin:
             raise ValueError("رمز نباید فاصله یا گیومه داشته باشد")
         if hmac.compare_digest(new.encode(), self.password):
             raise ValueError("رمز تازه با رمز فعلی یکی است")
-        self._write_env_password(new)
+        self._write_pw_file(new)
         with self.lock:
             self.password = new.encode()
         log.info("admin password changed")
         return {"ok": True}
 
-    def _write_env_password(self, new):
-        """ADMIN_PASSWORD را در فایل env بازنویسی می‌کند تا پس از ری‌استارت هم بماند."""
-        path = self.env_file
+    def _write_pw_file(self, new):
+        """رمز تازه را در پوشهٔ وضعیت سرویس ذخیره می‌کند تا پس از ری‌استارت هم بماند (این فایل بر ADMIN_PASSWORD اولویت دارد)."""
+        if not self.pw_file:
+            raise ValueError("ذخیرهٔ رمز روی این سرور ممکن نیست")
         try:
-            lines, found = [], False
-            if os.path.exists(path):
-                with open(path, encoding="utf-8") as f:
-                    for line in f.read().splitlines():
-                        if line.startswith("ADMIN_PASSWORD="):
-                            lines.append("ADMIN_PASSWORD=" + new); found = True
-                        else:
-                            lines.append(line)
-            if not found:
-                lines.append("ADMIN_PASSWORD=" + new)
-            tmp = path + ".new"
+            tmp = self.pw_file + ".new"
             with open(tmp, "w", encoding="utf-8") as f:
-                f.write("\n".join(lines) + "\n")
+                f.write(new + "\n")
             os.chmod(tmp, 0o600)
-            os.replace(tmp, path)
+            os.replace(tmp, self.pw_file)
         except OSError:
             raise ValueError("ذخیرهٔ رمز روی سرور ممکن نشد (دسترسی فایل)")
 
