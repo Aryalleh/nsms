@@ -724,51 +724,91 @@ setInterval(() => { if (!document.hidden) fetchInbox(false); }, INBOX_EVERY);
 
 // ---------------------------------------------------------------- voice calls (remote host)
 let call = null;
-function callableLine(key) {
-  const ok = (l) => l && l !== 'api' && (isGw(l)
+const isDialable = (n) => /^[0-9*#+]{2,20}$/.test(String(n || ''));
+function lineCanCall(l) {
+  return !!(l && l !== 'api' && (isGw(l)
     ? (gwOf(l).device && (!gwOf(l).device.caps || gwOf(l).device.caps.call !== false))
-    : perm.call);
+    : perm.call));
+}
+const callLines = () => allLines().filter(lineCanCall);
+function callableLine(key) {
   const cur = lineForThread(key);
-  return ok(cur) ? cur : (allLines().find(ok) || null);
+  return lineCanCall(cur) ? cur : (callLines()[0] || null);
 }
 const canCall = (key) => !!(native && native.placeCall && canReply(key) && callableLine(key));
 
-async function startCall(key) {
-  const line = callableLine(key);
-  if (!line) return;
-  if (!isGw(line)) {
-    const r = await callNative('placeCall', simOf(line).subId, key);
-    if (r.code < 0) snack(r.code === -2 ? 'اجازه تماس داده نشده' : 'تماس برقرار نشد');
-    return;
+// وقتی بیش از یک خط می‌تواند تماس بگیرد، اول می‌پرسد با کدام سیم/گوشی
+function askCallLine(number) {
+  const lines = callLines();
+  if (!lines.length) { snack('خطی برای تماس در دسترس نیست'); return; }
+  if (lines.length === 1) { startCall(number, lines[0]); return; }
+  sheet({ title: 'تماس با کدام خط؟', actions: lines.map((l) => ({
+    html: `${lineBadge(l)} ${lineName(l)}`, sub: lineDesc(l), run: () => startCall(number, l),
+  })) });
+}
+
+async function startCall(number, line) {
+  number = toEnDigits(String(number || ''));
+  line = line || callableLine(number);
+  if (!line || !isDialable(number)) { snack('شمارهٔ معتبر یا خطی برای تماس نیست'); return; }
+  if (isGw(line)) {
+    const g = gwOf(line);
+    call = { gw: true, dev: g.id, rev: -1, name: g.device.name, state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
+    renderCall();
+    try {
+      const r = await callNative('linkCall', 'call', JSON.stringify({ device: g.id, sub: g.sub, dest: number }));
+      if (r.error || (r.code != null && r.code < 0)) throw 0;
+    } catch (e) { snack('تماس برقرار نشد'); }
+    pollCall();
+  } else {
+    const r = await callNative('placeCall', simOf(line).subId, number);
+    if (r.code < 0) { snack(r.code === -2 ? 'اجازه تماس داده نشده' : 'تماس برقرار نشد'); return; }
+    call = { local: true, name: displayName(number), state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
+    renderCall();
+    pollCall();
   }
-  const g = gwOf(line);
-  call = { dev: g.id, rev: -1, name: g.device.name, state: { active: true, state: 'dialing', number: key, routes: ['earpiece', 'speaker'] } };
-  renderCall();
-  try {
-    const r = await callNative('linkCall', 'call', JSON.stringify({ device: g.id, sub: g.sub, dest: key }));
-    if (r.error || (r.code != null && r.code < 0)) throw 0;
-  } catch (e) { snack('تماس برقرار نشد'); }
-  pollCall();
 }
 async function pollCall() {
   if (!call) return;
   clearTimeout(call.timer);
   let r;
-  try { r = await callNative('linkCall', 'call_state', JSON.stringify({ device: call.dev, rev: call.rev })); } catch (e) { r = {}; }
+  try {
+    r = call.local ? await callNative('callState')
+      : await callNative('linkCall', 'call_state', JSON.stringify({ device: call.dev, rev: call.rev }));
+  } catch (e) { r = {}; }
   if (!call) return;
-  if (r.rev != null) call.rev = r.rev;
-  call.state = r.state && r.state.active ? r.state : null;
+  if (call.local) { call.state = r && r.active ? r : null; }
+  else { if (r.rev != null) call.rev = r.rev; call.state = r.state && r.state.active ? r.state : null; }
   renderCall();
   if (call.state) call.timer = setTimeout(pollCall, 1500);
   else call = null;
 }
 async function sendCallCtl(action) {
   if (!call) return;
-  const dev = call.dev;
-  if (action === 'hangup') { call = null; renderCall(); try { await callNative('linkCall', 'call_ctl', JSON.stringify({ device: dev, action })); } catch (e) {} return; }
-  try { await callNative('linkCall', 'call_ctl', JSON.stringify({ device: dev, action })); } catch (e) {}
+  const c = call;
+  const send = () => (c.local ? callNative('callControl', action)
+    : callNative('linkCall', 'call_ctl', JSON.stringify({ device: c.dev, action })));
+  if (action === 'hangup') { call = null; renderCall(); try { await send(); } catch (e) {} return; }
+  try { await send(); } catch (e) {}
   setTimeout(pollCall, 250);
 }
+
+// ---- شماره‌گیر ----
+let dialBuf = '';
+function renderDial() {
+  const el = $('#dial-num'); if (!el) return;
+  el.textContent = dialBuf ? fmtPhone(dialBuf) : '';
+  const btn = $('#dial-call'); if (btn) btn.disabled = !isDialable(dialBuf);
+}
+function renderDialLines() {
+  const sel = $('#dial-line'); if (!sel) return;
+  const lines = callLines(), keep = sel.value;
+  sel.innerHTML = lines.map((l) => `<option value="${l}">${esc(lineName(l))} — ${esc(lineDesc(l))}</option>`).join('');
+  if (lines.includes(keep)) sel.value = keep;
+  $('#dial-noline').hidden = lines.length > 0;
+  $('#dial-pad-wrap').hidden = lines.length === 0;
+}
+function openDial() { dialBuf = ''; renderDial(); renderDialLines(); }
 const CALL_STATE = { dialing: 'در حال تماس…', ringing: 'زنگ می‌خورد…', active: 'در حال مکالمه', held: 'در انتظار', ended: 'پایان یافت' };
 let callSig = '';
 function renderCall() {
@@ -793,7 +833,7 @@ $('#call-bar').addEventListener('click', (e) => {
   const r = e.target.closest('[data-r]'), a = e.target.closest('[data-a]');
   if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
 });
-$('#th-call').addEventListener('click', () => startCall(current));
+$('#th-call').addEventListener('click', () => askCallLine(current));
 
 // ---------------------------------------------------------------- theme
 function applyTheme() {
@@ -828,6 +868,7 @@ function show(route, dir) {
   if (route.name === 'list') { current = null; renderList(); }
   if (route.name === 'thread') openThread(route.phone);
   if (route.name === 'new') openNew();
+  if (route.name === 'dial') openDial();
   if (route.name === 'settings') openSettings();
 }
 function go(name, extra) {
@@ -1465,3 +1506,13 @@ refreshLines().then(() => {
 $('#link-scan').addEventListener('click', openScanner);
 $('#scan-close').addEventListener('click', stopScanner);
 window.addEventListener('pagehide', stopScanner);
+
+$('#dial-pad').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-d]'); if (!b) return;
+  if (dialBuf.length < 20) dialBuf += b.dataset.d;
+  renderDial();
+});
+$('#dial-del').addEventListener('click', () => { dialBuf = dialBuf.slice(0, -1); renderDial(); });
+$('#dial-del').addEventListener('contextmenu', (e) => { e.preventDefault(); dialBuf = ''; renderDial(); });
+$('#dial-call').addEventListener('click', () => { if (isDialable(dialBuf)) startCall(dialBuf, $('#dial-line').value); });
+$('#dial-setdefault').addEventListener('click', () => { if (native && native.requestDialer) native.requestDialer(); });

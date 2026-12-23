@@ -565,6 +565,15 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void callState(final int id) { resolve(id, Telephony.state(MainActivity.this).toString()); }
 
+        /** کنترل تماس سیم‌کارت همین گوشی (اسپیکر/بلوتوث/گوشی/بی‌صدا/قطع) */
+        @JavascriptInterface
+        public void callControl(final String action, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { resolve(id, "{\"ok\":" + Telephony.control(MainActivity.this, action) + "}"); }
+            });
+        }
+
         /** اجازه دوربین برای اسکن کد QR */
         @JavascriptInterface
         public void requestCamera(final int id) {

@@ -15,6 +15,9 @@
 <section class="screen" id="scr-list">
   <header class="appbar appbar--large">
     <h1 class="appbar__title">پیام‌ها</h1>
+    <button class="icon-btn" data-go="dial" aria-label="شماره‌گیر">
+      <svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>
+    </button>
     <button class="icon-btn" data-go="settings" aria-label="تنظیمات">
       <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
     </button>
@@ -260,11 +263,37 @@
         <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
       </button>
     </div>
-    <p class="version">نسخه ۴٫۵</p>
+    <p class="version">نسخه ۴٫۶</p>
   </main>
 </section>
 
 <!-- ===================== شیت و دیالوگ ===================== -->
+<section class="screen" id="scr-dial" hidden>
+  <header class="appbar">
+    <button class="icon-btn" data-back aria-label="بازگشت">
+      <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
+    </button>
+    <h2 class="appbar__title appbar__title--sm">شماره‌گیر</h2>
+  </header>
+  <div class="dialer">
+    <div class="dial-num" id="dial-num" dir="ltr"></div>
+    <p class="dial-noline" id="dial-noline" hidden>خطی برای تماس در دسترس نیست. سیم‌کارت این گوشی باید اجازهٔ تماس داشته باشد، یا «گوشی دیگر» روشن و پشتیبانی‌کنندهٔ تماس باشد.</p>
+    <div id="dial-pad-wrap">
+      <select id="dial-line" class="dial-line" aria-label="تماس با کدام خط"></select>
+      <div class="dial-pad" id="dial-pad">
+        <button type="button" data-d="1">1</button><button type="button" data-d="2">2</button><button type="button" data-d="3">3</button>
+        <button type="button" data-d="4">4</button><button type="button" data-d="5">5</button><button type="button" data-d="6">6</button>
+        <button type="button" data-d="7">7</button><button type="button" data-d="8">8</button><button type="button" data-d="9">9</button>
+        <button type="button" data-d="*">*</button><button type="button" data-d="0">0</button><button type="button" data-d="#">#</button>
+      </div>
+      <div class="dial-actions">
+        <button class="dial-side" id="dial-setdefault" type="button" title="nsms را برنامه تلفن پیش‌فرض کن">پیش‌فرض</button>
+        <button class="dial-call" id="dial-call" type="button" disabled>تماس</button>
+        <button class="dial-side" id="dial-del" type="button" aria-label="حذف">⌫</button>
+      </div>
+    </div>
+  </div>
+</section>
 <div class="call-bar" id="call-bar" hidden></div>
 <div class="scanner" id="scanner" hidden>
   <video id="scan-video" playsinline muted></video>
