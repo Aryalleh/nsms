@@ -85,8 +85,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(isDarkMode() ? Color.rgb(14, 16, 22) : Color.rgb(246, 247, 251));
-        applyBars(isDarkMode() ? "#0e1016" : "#f6f7fb", !isDarkMode());
+        web.setBackgroundColor(isDarkMode() ? Color.rgb(11, 18, 32) : Color.rgb(248, 250, 252));
+        applyBars(isDarkMode() ? "#0b1220" : "#f8fafc", !isDarkMode());
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);

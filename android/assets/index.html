@@ -12,20 +12,14 @@
 <body>
 
 <!-- ===================== لیست گفتگوها ===================== -->
-<section class="screen" id="scr-list">
+<section class="screen tab" id="scr-list">
   <header class="appbar appbar--large">
-    <h1 class="appbar__title">پیام‌ها</h1>
-    <button class="icon-btn" data-go="dial" aria-label="شماره‌گیر">
-      <svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>
-    </button>
-    <button class="icon-btn" data-go="settings" aria-label="تنظیمات">
-      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
-    </button>
+    <div class="appbar__big"><h1 class="appbar__title">پیام‌ها</h1><p class="appbar__status" id="list-status" hidden></p></div>
   </header>
 
   <div class="search">
     <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
-    <input id="search" type="search" placeholder="جستجو در گفتگوها" autocomplete="off">
+    <input id="search" type="search" placeholder="جستجو در مخاطبین و پیام‌ها" autocomplete="off">
   </div>
 
   <div class="chips" id="line-filter"></div>
@@ -40,28 +34,28 @@
     <div class="empty" id="threads-empty" hidden>
       <svg viewBox="0 0 120 120" class="empty__art"><circle cx="60" cy="60" r="56" class="a1"/><rect x="28" y="38" width="64" height="40" rx="12" class="a2"/><path d="M42 78l-4 14 18-14z" class="a2"/><circle cx="46" cy="58" r="4" class="a3"/><circle cx="60" cy="58" r="4" class="a3"/><circle cx="74" cy="58" r="4" class="a3"/></svg>
       <p class="empty__title">هنوز گفتگویی ندارید</p>
-      <p class="empty__text">با دکمه «شروع گفتگو» اولین پیامک را بفرستید.</p>
+      <p class="empty__text">با دکمه «پیام جدید» اولین پیامک را بفرستید.</p>
     </div>
   </main>
 
   <button class="fab" id="fab" data-go="new">
     <svg viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5-4-4L4 16v4zm12-16.5 4 4 1.5-1.5a1.4 1.4 0 0 0 0-2l-2-2a1.4 1.4 0 0 0-2 0z"/></svg>
-    <span class="fab__label">شروع گفتگو</span>
+    <span class="fab__label">پیام جدید</span>
   </button>
 </section>
 
 <!-- ===================== گفتگو ===================== -->
 <section class="screen" id="scr-thread" hidden>
-  <header class="appbar">
+  <header class="appbar appbar--sub">
     <button class="icon-btn" data-back aria-label="بازگشت">
       <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
     </button>
     <div class="avatar avatar--sm" id="th-avatar"></div>
     <div class="appbar__who">
       <div class="appbar__name" id="th-name"></div>
-      <div class="appbar__sub" id="th-sub"></div>
+      <div class="appbar__meta"><span id="th-line"></span><span class="appbar__sub" id="th-sub"></span></div>
     </div>
-    <button class="icon-btn" id="th-call" aria-label="تماس" hidden>
+    <button class="icon-btn icon-btn--call" id="th-call" aria-label="تماس" hidden>
       <svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>
     </button>
     <button class="icon-btn" id="th-menu" aria-label="گزینه‌ها">
@@ -75,7 +69,7 @@
   <footer class="composer" id="composer-bar">
     <button class="line-chip" id="line-chip" aria-label="انتخاب خط ارسال"></button>
     <div class="composer__field">
-      <textarea id="composer" rows="1" placeholder="پیامک"></textarea>
+      <textarea id="composer" rows="1" placeholder="پیامک بنویسید…"></textarea>
       <div class="composer__count" id="counter"></div>
     </div>
     <button class="send-btn" id="send" aria-label="ارسال" disabled>
@@ -86,7 +80,7 @@
 
 <!-- ===================== گفتگوی جدید ===================== -->
 <section class="screen" id="scr-new" hidden>
-  <header class="appbar">
+  <header class="appbar appbar--sub">
     <button class="icon-btn" data-back aria-label="بازگشت">
       <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
     </button>
@@ -111,52 +105,33 @@
   </main>
 </section>
 
-<!-- ===================== تنظیمات ===================== -->
-<section class="screen" id="scr-settings" hidden>
-  <header class="appbar">
-    <button class="icon-btn" data-back aria-label="بازگشت">
-      <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
-    </button>
-    <h2 class="appbar__title appbar__title--sm">تنظیمات</h2>
-  </header>
+<!-- ===================== دستگاه‌ها ===================== -->
+<section class="screen tab" id="scr-devices" hidden>
+  <header class="appbar appbar--large"><div class="appbar__big"><h1 class="appbar__title">دستگاه‌ها و اتصال</h1>
+    <p class="appbar__status">سیم این گوشی را از دستگاه‌های دیگرتان استفاده کنید</p></div></header>
   <main class="scroll settings">
     <div class="card">
-      <div class="card__title">خطوط</div>
-      <div id="lines-list"></div>
-      <div class="perm-box" id="perm-box" hidden>
-        <p>برای نمایش پیامک‌های گوشی و ارسال با سیم‌کارت، دسترسی به پیامک و تلفن لازم است.</p>
-        <button class="btn btn--tonal" id="perm-btn" type="button">اجازه دسترسی</button>
+      <div class="pair" id="pair-mine" hidden>
+        <div class="qr-wrap"><img id="link-qr" alt="کد QR اتصال" hidden><div class="qr-cap">این کد QR را با «اسکن QR» روی گوشی دیگر بخوانید</div></div>
+        <button class="row" id="link-code-row" type="button">
+          <div class="row__main"><div class="row__title"><bdi dir="ltr" id="link-code"></bdi></div><div class="row__sub">کد اتصال مستقیم؛ در گوشی دیگر وارد کنید (لمس برای کپی)</div></div>
+        </button>
       </div>
-      <div class="field-label">خط پیش‌فرض برای گفتگوی جدید</div>
-      <div class="seg" id="default-line"></div>
+      <button class="btn btn--filled btn--wide" id="link-scan" type="button"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h3v3h-3zm5 0h3v3h-3zm-3 4h3v4h-3zm4 1h2v3h-2z"/></svg> اسکن QR گوشی دیگر</button>
     </div>
-
+    <h2 class="group" id="devices-title" hidden></h2>
+    <div id="devices-list"></div>
+    <button class="sip-entry" type="button" data-go="sip" id="sip-entry">
+      <span class="tile"><svg viewBox="0 0 24 24"><path d="M4 3h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm0 10h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zm3-7v2h2V6zm0 10v2h2v-2z"/></svg></span><span class="row__main"><b>خط SIP</b><small class="sip-status"></small></span><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg>
+    </button>
+    <h2 class="group">اشتراک و استفاده</h2>
     <div class="card">
-      <div class="card__title">گوشی دیگر</div>
-      <div class="callout">
-        با سیم‌کارت‌های یک گوشی دیگر پیامک بفرستید و بگیرید. اپ را روی هر دو گوشی نصب کنید؛ روی گوشی سیم‌کارت‌دار «اشتراک» و روی گوشی دوم «استفاده» را روشن کنید.
-      </div>
-      <div class="field-label">راه اتصال (روی هر دو گوشی)</div>
-      <div class="seg" id="link-mode"></div>
-      <div class="callout">
-        <b>مستقیم:</b> بدون سرور و رمزنگاری‌شده، وقتی هر دو گوشی روی یک وای‌فای یا هات‌اسپات باشند.
-        <b>سرور:</b> از هر جا، با آدرس و کلید سرویس پایین؛ متن پیامک‌ها تا ۷ روز روی سرور شما می‌ماند.
-        <b>خودکار:</b> اول مستقیم، بعد سرور. خط API نواتل به این تنظیم ربطی ندارد و همیشه اینترنت می‌خواهد.
-      </div>
-      <div class="callout" id="link-need-key" hidden>برای اتصال از راه سرور، «کلید سرویس (APP_KEY)» را پایین همین صفحه وارد کنید.</div>
-      <label class="field">
-        <span>نام این گوشی</span>
-        <input id="link-name" type="text" autocomplete="off" maxlength="40" placeholder="مثلاً گوشی خانه">
-      </label>
+      <div class="callout" id="link-need-key" hidden>برای اتصال از راه سرور، «کلید سرویس (APP_KEY)» را در تنظیمات، بخش «اتصال و سرور» وارد کنید.</div>
       <label class="switch-row">
         <span><b>اشتراک سیم‌کارت‌های این گوشی</b><small>گوشی دیگر می‌تواند با سیم‌کارت‌های این گوشی بفرستد و پیامک‌های جدیدش، از جمله رمزهای یک‌بارمصرف، را ببیند</small></span>
         <input type="checkbox" id="link-share" class="switch">
       </label>
       <div id="link-share-box" hidden>
-        <button class="row" id="link-code-row" type="button">
-          <div class="row__main"><div class="row__title"><bdi dir="ltr" id="link-code"></bdi></div><div class="row__sub">کد اتصال مستقیم؛ در گوشی دیگر وارد کنید (لمس برای کپی)</div></div>
-        </button>
-        <div class="qr-wrap"><img id="link-qr" alt="کد QR اتصال" hidden><div class="qr-cap">این کد QR را با «اسکن QR» روی گوشی دیگر بخوانید</div></div>
         <button class="row" id="link-renew" type="button">
           <div class="row__main"><div class="row__title">ساخت کد تازه</div><div class="row__sub" id="link-share-status"></div></div>
         </button>
@@ -173,44 +148,73 @@
           <span>کد اتصال گوشی دیگر</span>
           <input id="link-peer" type="text" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM-NPQR">
         </label>
-        <button class="btn btn--tonal" id="link-scan" type="button">اسکن QR گوشی دیگر</button>
         <button class="row" id="link-check" type="button">
           <div class="row__main"><div class="row__title">بررسی اتصال</div><div class="row__sub" id="link-use-status"></div></div>
         </button>
       </div>
+      <label class="field">
+        <span>نام این گوشی</span>
+        <input id="link-name" type="text" autocomplete="off" maxlength="40" placeholder="مثلاً گوشی خانه">
+      </label>
     </div>
+  </main>
+</section>
 
-    <div class="card" id="sip-card">
-      <div class="card__title">خط SIP (تماس اینترنتی)</div>
-      <div class="callout">
-        با این خط، گوشی از راه سرور SIP شما تماس می‌گیرد و جواب می‌دهد. تیل‌اسکیل باید روی گوشی روشن باشد.
-        نام کاربری و رمز همان است که روی سرور SIP برای این گوشی تعریف شده؛ پنل مدیریت رمز را نشان نمی‌دهد.
+<!-- ===================== تنظیمات ===================== -->
+<section class="screen tab" id="scr-settings" hidden>
+  <header class="appbar appbar--large"><div class="appbar__big"><h1 class="appbar__title">تنظیمات</h1></div></header>
+  <main class="scroll settings">
+    <h2 class="group">خطوط</h2>
+    <div class="card">
+      <div id="lines-list"></div>
+      <div class="perm-box" id="perm-box" hidden>
+        <p>برای نمایش پیامک‌های گوشی و ارسال با سیم‌کارت، دسترسی به پیامک و تلفن لازم است.</p>
+        <button class="btn btn--tonal" id="perm-btn" type="button">اجازه دسترسی</button>
       </div>
-      <label class="switch-row">
-        <span><b>خط SIP روشن باشد</b><small>در پس‌زمینه وصل می‌ماند تا تماس ورودی زنگ بخورد؛ مصرف باتری را کمی بالا می‌برد</small></span>
-        <input type="checkbox" id="sip-on" class="switch">
-      </label>
-      <label class="field">
-        <span>آدرس سرور</span>
-        <input id="sip-host" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="100.91.61.81">
-      </label>
-      <label class="field">
-        <span>پورت (UDP)</span>
-        <input id="sip-port" type="tel" dir="ltr" inputmode="numeric" maxlength="5" placeholder="5060">
-      </label>
-      <label class="field">
-        <span>نام کاربری</span>
-        <input id="sip-user" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gateway">
-      </label>
-      <label class="field">
-        <span>رمز</span>
-        <input id="sip-pass" type="password" dir="ltr" autocomplete="off" spellcheck="false">
-      </label>
-      <button class="row" id="sip-save" type="button">
-        <div class="row__main"><div class="row__title">ذخیره و اتصال</div><div class="row__sub" id="sip-status">خاموش</div></div>
-      </button>
+      <div class="field-label">خط پیش‌فرض برای گفتگوی جدید</div>
+      <div class="seg" id="default-line"></div>
     </div>
+    <h2 class="group">اعلان‌ها</h2>
+    <div class="card card--rows">
+      <button class="row" type="button" id="open-app-settings"><span class="tile "><svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm7-6v-5c0-3.3-1.9-6-5-6.7V3.5a2 2 0 0 0-4 0v.8C6.9 5 5 7.700 5 11v5l-2 2v1h18v-1z"/></svg></span><div class="row__main"><div class="row__title">اعلان‌ها و اجازه‌ها</div><div class="row__sub">در تنظیمات اندروید باز می‌شود</div></div><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg></button>
+    </div>
+    <h2 class="group">اتصال و سرور</h2>
+    <div class="card">
+      <div class="field-label field-label--first">مسیر ترجیحی بین گوشی‌ها</div>
+      <div class="seg" id="link-mode"></div>
+      <p class="help"><b>مستقیم:</b> رمزنگاری‌شده و بدون سرور، وقتی هر دو گوشی روی یک وای‌فای یا هات‌اسپات باشند. <b>سرور:</b> از هر جا؛ متن پیامک‌ها تا ۷ روز روی سرور شما می‌ماند. <b>خودکار:</b> اول مستقیم، بعد سرور.</p>
+      <label class="field">
+        <span>آدرس سرویس</span>
+        <input id="set-svc-url" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://eu-1.mfadem.ir/nsms">
+      </label>
+      <label class="field">
+        <span>کلید سرویس (APP_KEY)</span>
+        <div class="field__wrap">
+          <input id="set-svc-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="APP_KEY">
+          <button class="icon-btn icon-btn--sm" id="toggle-svc-key" type="button" aria-label="نمایش کلید">
+            <svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
+          </button>
+        </div>
+      </label>
+    </div>
+    <div class="card card--rows">
+      <button class="row" type="button" data-go="sip"><span class="tile tile--green"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></span><div class="row__main"><div class="row__title">خط SIP</div><div class="row__sub"><span class="sip-status"></span></div></div><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg></button>
+      <button class="row" type="button" data-go="api"><span class="tile tile--indigo"><svg viewBox="0 0 24 24"><path d="M4 3h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm0 10h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zm3-7v2h2V6zm0 10v2h2v-2z"/></svg></span><div class="row__main"><div class="row__title">خط API نواتل</div><div class="row__sub">کلید، قالب و دریافت پیامک</div></div><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg></button>
+    </div>
+    <h2 class="group">داده‌ها</h2>
+    <div class="card card--rows">
+      <button class="row row--danger" id="clear-all" type="button"><span class="tile tile--red"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg></span><div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div></button>
+    </div>
+    <p class="version">پیام‌ها (nsms) · نسخه ۴٫۸</p>
+  </main>
+</section>
 
+<section class="screen" id="scr-api" hidden>
+  <header class="appbar appbar--sub">
+    <button class="icon-btn" data-back aria-label="بازگشت"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button>
+    <h2 class="appbar__title appbar__title--sm">خط API نواتل</h2>
+  </header>
+  <main class="scroll settings settings--sub">
     <div class="card">
       <div class="card__title">خط API (نواتل)</div>
       <label class="field">
@@ -238,21 +242,8 @@
         وب‌سرویس نواتل دریافت ندارد. سرویس
         <code dir="ltr">nsms-inbox</code>
         روی سرور شما با نام کاربری و رمز پنل وارد می‌شود و هر وقت توکن پنل منقضی شد، خودش توکن تازه می‌گیرد.
-        آدرس سرویس و کلید آن (APP_KEY) را اینجا وارد کنید.
+        آدرس و کلید آن در تنظیمات، بخش «اتصال و سرور» است.
       </div>
-      <label class="field">
-        <span>آدرس سرویس</span>
-        <input id="set-svc-url" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://eu-1.mfadem.ir/nsms">
-      </label>
-      <label class="field">
-        <span>کلید سرویس (APP_KEY)</span>
-        <div class="field__wrap">
-          <input id="set-svc-key" type="password" dir="ltr" autocomplete="off" spellcheck="false" placeholder="APP_KEY">
-          <button class="icon-btn icon-btn--sm" id="toggle-svc-key" type="button" aria-label="نمایش کلید">
-            <svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.4 1.5 12c1.2 2.6 5 7 10.5 7s9.3-4.4 10.5-7C21.3 9.4 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>
-          </button>
-        </div>
-      </label>
       <label class="field">
         <span>یا بدون سرویس: توکن پنل (accessToken)</span>
         <div class="field__wrap">
@@ -288,44 +279,56 @@
       </label>
     </div>
 
-    <div class="card">
-      <div class="card__title">داده‌ها</div>
-      <button class="row row--danger" id="clear-all">
-        <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
-      </button>
-    </div>
-    <p class="version">نسخه ۴٫۷</p>
   </main>
 </section>
 
-<!-- ===================== شیت و دیالوگ ===================== -->
-<section class="screen" id="scr-dial" hidden>
-  <header class="appbar">
-    <button class="icon-btn" data-back aria-label="بازگشت">
-      <svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg>
-    </button>
-    <h2 class="appbar__title appbar__title--sm">شماره‌گیر</h2>
+<!-- ===================== خط SIP ===================== -->
+<section class="screen" id="scr-sip" hidden>
+  <header class="appbar appbar--sub">
+    <button class="icon-btn" data-back aria-label="بازگشت"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button>
+    <h2 class="appbar__title appbar__title--sm">خط SIP</h2><span class="pill" id="sip-pill"></span>
   </header>
+  <main class="scroll settings settings--sub">
+    <label class="hero"><span><b>تماس از راه سرور SIP</b><small class="sip-status" id="sip-status"></small></span>
+      <input type="checkbox" id="sip-on" class="switch switch--hero"></label>
+    <div class="card">
+      <div class="card__title">حساب SIP</div>
+      <label class="field"><span>سرور</span>
+        <input id="sip-host" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="100.91.61.81"></label>
+      <label class="field"><span>نام کاربری</span>
+        <input id="sip-user" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gateway"></label>
+      <label class="field"><span>رمز</span>
+        <input id="sip-pass" type="password" dir="ltr" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>پورت (UDP)</span>
+        <input id="sip-port" type="tel" dir="ltr" inputmode="numeric" maxlength="5" placeholder="5060"></label>
+    </div>
+    <div class="note"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg><p>تیل‌اسکیل باید روی گوشی روشن باشد. تماس‌های SIP فعلاً روی همین گوشی زنگ می‌خورند و با سیم‌کارت شماره‌گیری نمی‌شوند. خط در پس‌زمینه وصل می‌ماند و مصرف باتری را کمی بالا می‌برد.</p></div>
+    <button class="btn btn--filled btn--wide" id="sip-save" type="button">ذخیره و اتصال</button>
+  </main>
+</section>
+
+<!-- ===================== شماره‌گیر ===================== -->
+<section class="screen tab" id="scr-dial" hidden>
+  <header class="appbar appbar--large"><div class="appbar__big"><h1 class="appbar__title">شماره‌گیر</h1></div>
+    <button class="btn btn--text" id="dial-setdefault" type="button">برنامه تلفن پیش‌فرض</button></header>
   <div class="dialer">
     <div class="dial-num" id="dial-num" dir="ltr"></div>
-    <p class="dial-noline" id="dial-noline" hidden>خطی برای تماس در دسترس نیست. سیم‌کارت این گوشی باید اجازهٔ تماس داشته باشد، یا «گوشی دیگر» روشن و پشتیبانی‌کنندهٔ تماس باشد.</p>
+    <div class="dial-who" id="dial-who"></div>
+    <p class="dial-noline" id="dial-noline" hidden>خطی برای تماس در دسترس نیست. سیم‌کارت این گوشی باید اجازهٔ تماس داشته باشد، یا «گوشی دیگر» یا خط SIP وصل باشد.</p>
     <div id="dial-pad-wrap">
-      <select id="dial-line" class="dial-line" aria-label="تماس با کدام خط"></select>
-      <div class="dial-pad" id="dial-pad">
-        <button type="button" data-d="1">1</button><button type="button" data-d="2">2</button><button type="button" data-d="3">3</button>
-        <button type="button" data-d="4">4</button><button type="button" data-d="5">5</button><button type="button" data-d="6">6</button>
-        <button type="button" data-d="7">7</button><button type="button" data-d="8">8</button><button type="button" data-d="9">9</button>
-        <button type="button" data-d="*">*</button><button type="button" data-d="0">0</button><button type="button" data-d="#">#</button>
-      </div>
-      <div class="dial-actions">
-        <button class="dial-side" id="dial-setdefault" type="button" title="nsms را برنامه تلفن پیش‌فرض کن">پیش‌فرض</button>
-        <button class="dial-call" id="dial-call" type="button" disabled>تماس</button>
-        <button class="dial-side" id="dial-del" type="button" aria-label="حذف">⌫</button>
+      <div class="field-label field-label--first">تماس از طریق</div>
+      <div class="dial-lines" id="dial-lines" role="radiogroup"></div>
+      <div class="dial-pad" id="dial-pad" dir="ltr"><button type="button" data-d="1"><b>۱</b><small></small></button><button type="button" data-d="2"><b>۲</b><small>ABC</small></button><button type="button" data-d="3"><b>۳</b><small>DEF</small></button><button type="button" data-d="4"><b>۴</b><small>GHI</small></button><button type="button" data-d="5"><b>۵</b><small>JKL</small></button><button type="button" data-d="6"><b>۶</b><small>MNO</small></button><button type="button" data-d="7"><b>۷</b><small>PQRS</small></button><button type="button" data-d="8"><b>۸</b><small>TUV</small></button><button type="button" data-d="9"><b>۹</b><small>WXYZ</small></button><button type="button" data-d="*"><b>*</b><small></small></button><button type="button" data-d="0"><b>۰</b><small>+</small></button><button type="button" data-d="#"><b>#</b><small></small></button></div>
+      <div class="dial-actions" dir="ltr"><span></span>
+        <button class="dial-call" id="dial-call" type="button" aria-label="تماس" disabled><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></button>
+        <button class="dial-side" id="dial-del" type="button" aria-label="حذف"><svg viewBox="0 0 24 24"><path d="M22 4H8L1 12l7 8h14a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1zm-3.400 11.200L17.200 16.600 14 13.400l-3.200 3.200-1.400-1.400 3.200-3.200-3.200-3.200 1.400-1.400 3.200 3.200 3.200-3.200 1.400 1.400-3.200 3.200z"/></svg></button>
       </div>
     </div>
   </div>
 </section>
-<div class="call-bar" id="call-bar" hidden></div>
+
+<nav class="nav" id="nav"><button type="button" data-go="list" data-tab="list"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg><i id="nav-badge" hidden></i></span>پیام‌ها</button><button type="button" data-go="dial" data-tab="dial"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></span>شماره‌گیر</button><button type="button" data-go="devices" data-tab="devices"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h14V5zm7 13.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg></span>دستگاه‌ها</button><button type="button" data-go="settings" data-tab="settings"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span>تنظیمات</button></nav>
+<div class="call" id="call-bar" hidden></div>
 <div class="scanner" id="scanner" hidden>
   <video id="scan-video" playsinline muted></video>
   <div class="scan-frame"></div>

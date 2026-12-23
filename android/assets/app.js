@@ -16,6 +16,10 @@ const ICON = {
   copy: '<svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>',
   retry: '<svg viewBox="0 0 24 24"><path d="M17.7 6.3A8 8 0 1 0 19.7 14h-2.1a6 6 0 1 1-1.3-6.3L13 11h7V4z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>',
+  phone: '<svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>',
+  device: '<svg viewBox="0 0 24 24"><path d="M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h14V5zm7 13.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>',
+  mic: '<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.900V21h2v-3.100A7 7 0 0 0 19 11z"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4zM14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600z"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5z"/></svg>',
 };
 
@@ -70,6 +74,8 @@ const state = (() => {
   s.gwMsgs = s.gwMsgs || [];       // پیامک‌های گوشی‌های دیگر
   s.gwLast = s.gwLast || {};       // آخرین شناسه خوانده‌شده هر گوشی
   s.settings.link = Object.assign({ share: false, use: false, mode: 'auto', name: '', peerCode: '' }, s.settings.link);
+  s.readAt = s.readAt || {};           // آخرین زمان دیده‌شدن هر گفتگو
+  s.readBase = s.readBase || Date.now(); // پیامک‌های پیش از این نسخه خوانده‌شده حساب می‌شوند
   s.simOut = s.simOut || [];   // پیامک‌های سیم‌کارتی که هنوز در پایگاه پیامک گوشی دیده نشده‌اند
   for (const t of Object.values(s.threads)) for (const m of t.messages) { m.line = m.line || 'api'; m.dir = 'out'; }
   return s;
@@ -241,6 +247,20 @@ function messagesOf(key) {
   return [].concat(t ? t.messages : [], simMsgs[key] || [], state.simOut.filter((m) => m.key === key), apiInOf(key), gwMsgsOf(key))
     .sort((a, b) => a.ts - b.ts);
 }
+const unreadIn = (key, msgs) => {
+  const since = Math.max(state.readBase, state.readAt[key] || 0);
+  return msgs.reduce((n, m) => n + (m.dir === 'in' && m.ts > since ? 1 : 0), 0);
+};
+function markRead(key) {
+  const msgs = messagesOf(key);
+  if (document.hidden || !unreadIn(key, msgs)) return;
+  state.readAt[key] = Math.max(Date.now(), msgs[msgs.length - 1].ts);
+  save();
+}
+function setBadge(n) {
+  $('#nav-badge').hidden = !n;
+  $('#nav-badge').textContent = n > 99 ? '+۹۹' : toFaDigits(n);
+}
 function allKeys() {
   const keys = new Set(Object.keys(simMsgs));
   for (const m of Object.values(state.apiIn)) keys.add(m.key);
@@ -266,7 +286,7 @@ window.__nsms = {
   },
   back() { return goBack() ? 'true' : 'false'; },
   smsChanged() { loadSms(); },
-  resumed() { refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'settings') loadLinkInfo(); },
+  resumed() { refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'devices') loadLinkInfo(); },
   open(key) {
     closeOverlays();
     fetchInbox(false);
@@ -479,7 +499,7 @@ async function loadLinkInfo(renew) {
 }
 function renderLink() {
   const l = state.settings.link;
-  $('#link-share-box').hidden = !l.share;
+  $('#link-share-box').hidden = $('#pair-mine').hidden = !l.share;
   $('#link-use-box').hidden = !l.use;
   $('#link-code').textContent = linkInfo.code || '…';
   $('#link-code-row').hidden = l.mode === 'server';
@@ -765,7 +785,7 @@ async function startCall(number, line) {
   }
   if (isGw(line)) {
     const g = gwOf(line);
-    call = { gw: true, dev: g.id, rev: -1, name: g.device.name, state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
+    call = { gw: true, line, dev: g.id, rev: -1, name: g.device.name, state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
     renderCall();
     try {
       const r = await callNative('linkCall', 'call', JSON.stringify({ device: g.id, sub: g.sub, dest: number }));
@@ -775,7 +795,7 @@ async function startCall(number, line) {
   } else {
     const r = await callNative('placeCall', simOf(line).subId, number);
     if (r.code < 0) { snack(r.code === -2 ? 'اجازه تماس داده نشده' : 'تماس برقرار نشد'); return; }
-    call = { local: true, name: displayName(number), state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
+    call = { local: true, line, name: displayName(number), state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
     renderCall();
     pollCall();
   }
@@ -826,7 +846,7 @@ window.__nsms.sip = (info) => {
   sip = info;
   const c = sip.call || {};
   if (c.active && (!call || call.sip)) {
-    if (!call) call = { sip: true, name: displayName(c.number) };
+    if (!call) call = { sip: true, line: 'sip', name: displayName(c.number) };
     call.state = c;
     renderCall();
     clearTimeout(call.timer);
@@ -836,12 +856,15 @@ window.__nsms.sip = (info) => {
     snack(SIP_END[c.end] || `تماس برقرار نشد (${toFaDigits(c.end)})`);
   }
   if (old.reg !== sip.reg && topScreen() === 'dial') renderDialLines();
-  $('#sip-status').textContent = sipStatus();
+  if (old.reg !== sip.reg) renderListStatus();
+  $$('.sip-status').forEach((x) => { x.textContent = sipStatus(); });
+  const pill = $('#sip-pill'), cls = !sip.enabled ? 'off' : sip.reg === 'registered' ? 'on' : sip.reg === 'error' ? 'bad' : 'wait';
+  pill.className = 'pill pill--' + cls;
+  pill.textContent = { off: 'خاموش', on: 'وصل', bad: 'خطا', wait: 'در حال اتصال' }[cls];
 };
 async function loadSip() { if (native && native.sipInfo) window.__nsms.sip(await callNative('sipInfo')); }
 async function openSipSettings() {
-  $('#sip-card').hidden = !(native && native.sipInfo);
-  if ($('#sip-card').hidden) return;
+  if (!native || !native.sipInfo) return;
   await loadSip();
   $('#sip-on').checked = !!sip.enabled;
   $('#sip-host').value = sip.host || '100.91.61.81';
@@ -864,43 +887,79 @@ $('#sip-on').addEventListener('change', saveSip);
 
 // ---- شماره‌گیر ----
 let dialBuf = '';
+let dialLine = '';
+function dialMatch() {
+  const k = keyOf(dialBuf);
+  if (state.names[k]) return k;
+  if (dialBuf.length < 4) return '';
+  return Object.keys(state.names).find((x) => x.startsWith(k)) || '';
+}
 function renderDial() {
-  const el = $('#dial-num'); if (!el) return;
-  el.textContent = dialBuf ? fmtPhone(dialBuf) : '';
-  const btn = $('#dial-call'); if (btn) btn.disabled = !isDialable(dialBuf);
+  $('#dial-num').textContent = dialBuf ? fmtPhone(dialBuf) : '';
+  const m = dialBuf && dialMatch();
+  $('#dial-who').textContent = m ? `${state.names[m]} · ${fmtPhone(m)}` : '';
+  $('#dial-who').dataset.k = m || '';
+  $('#dial-call').disabled = !isDialable(dialBuf);
 }
 function renderDialLines() {
-  const sel = $('#dial-line'); if (!sel) return;
-  const lines = callLines(), keep = sel.value;
-  sel.innerHTML = lines.map((l) => `<option value="${l}">${esc(lineName(l))} — ${esc(lineDesc(l))}</option>`).join('');
-  if (lines.includes(keep)) sel.value = keep;
+  const lines = callLines();
+  if (!lines.includes(dialLine)) dialLine = lines.includes(state.settings.defaultLine) ? state.settings.defaultLine : lines[0] || '';
+  $('#dial-lines').innerHTML = lines.map((l) => `<button type="button" role="radio" aria-checked="${l === dialLine}" class="dl dl--${lineCls(l)} ${l === dialLine ? 'is-on' : ''}" data-l="${l}"><b>${lineName(l)}</b><small>${esc(lineDesc(l))}</small></button>`).join('');
   $('#dial-noline').hidden = lines.length > 0;
   $('#dial-pad-wrap').hidden = lines.length === 0;
 }
 function openDial() { dialBuf = ''; renderDial(); renderDialLines(); }
 const CALL_STATE = { dialing: 'در حال تماس…', ringing: 'زنگ می‌خورد…', active: 'در حال مکالمه', held: 'در انتظار', ended: 'پایان یافت' };
-let callSig = '';
+let callSig = '', callBars = false;
+function callTime() {
+  if (!call || !call.since) return '';
+  const t = Math.floor((Date.now() - call.since) / 1000), p = (n) => String(n).padStart(2, '0');
+  return toFaDigits((t >= 3600 ? Math.floor(t / 3600) + ':' : '') + p(Math.floor(t / 60) % 60) + ':' + p(t % 60));
+}
+setInterval(() => { const el = $('#call-time'); if (el && call && call.since) el.textContent = callTime(); }, 1000);
+function callStatusBar(full) {
+  if (full === callBars) return;
+  callBars = full;
+  if (full && native) native.setBars('#0f172a', false); else applyTheme();
+}
 function renderCall() {
-  const bar = $('#call-bar');
-  if (!call || !call.state) { bar.hidden = true; bar.innerHTML = ''; callSig = ''; return; }
+  const el = $('#call-bar');
+  if (!call || !call.state) { el.hidden = true; el.innerHTML = ''; callSig = ''; callStatusBar(false); return; }
   const s = call.state, routes = s.routes || ['earpiece', 'speaker'];
-  const sig = JSON.stringify([call.name, s]);
-  bar.hidden = false;
+  // بدون «برنامه تلفن پیش‌فرض»، اندروید شروع مکالمه را نمی‌گوید؛ پس زمان‌سنج گمراه‌کننده نشان نمی‌دهیم
+  if (s.state === 'active' && s.control !== false && !call.since) call.since = Date.now();
+  el.hidden = false;
+  callStatusBar(!call.min);
+  const sig = JSON.stringify([call.name, call.min, s]);
   if (sig === callSig) return;   // فقط وقتی چیزی عوض شد دوباره بساز تا دکمه زیر انگشت ناپدید نشود
   callSig = sig;
-  const rBtn = (r, label) => routes.includes(r) ? `<button class="call-r ${s.route === r ? 'on' : ''}" data-r="${r}" type="button">${label}</button>` : '';
-  bar.innerHTML = `<div class="call-head"><b>${esc(call.name || displayName(s.number || current))}</b>
-      <span>${esc(fmtPhone(s.number || current))} · ${CALL_STATE[s.state] || ''}</span></div>
-    <div class="call-routes">${rBtn('earpiece', 'گوشی')}${rBtn('speaker', 'اسپیکر')}${rBtn('bluetooth', 'بلوتوث')}${rBtn('wired', 'هندزفری')}</div>
-    <div class="call-actions">
-      <button class="call-b ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button">${s.muted ? 'صدا' : 'بی‌صدا'}</button>
-      ${s.incoming ? '<button class="call-b" data-a="answer" type="button">پاسخ</button>' : ''}
-      <button class="call-b hang" data-a="hangup" type="button">قطع</button></div>
-    ${s.control === false ? '<div class="call-note">برای بلوتوث و قطع مطمئن، nsms را روی آن گوشی «برنامه تلفن پیش‌فرض» کنید</div>' : ''}`;
+  const num = s.number || '', key = keyOf(num), name = state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num);
+  const status = call.since ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
+  const hang = `<button class="cbtn cbtn--end" data-a="hangup" type="button" aria-label="قطع">${ICON.phone}</button>`;
+  el.className = call.min ? 'call call--min' : 'call';
+  if (call.min) {
+    el.innerHTML = `<button class="call__open" data-min="0" type="button"><b>${esc(name)}</b><small>${status}</small></button>
+      ${s.incoming ? `<button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>` : ''}${hang}`;
+    return;
+  }
+  const NAMES = { earpiece: 'گوشی', speaker: 'بلندگو', bluetooth: 'بلوتوث', wired: 'هندزفری' };
+  const spk = s.route === 'speaker';
+  el.innerHTML = `<div class="call__top"><button class="call__min" data-min="1" type="button" aria-label="کوچک کردن">${ICON.down}</button>
+      ${call.line ? `<span class="call__line">${lineName(call.line)}</span>` : ''}<span></span></div>
+    <div class="call__who"><div class="call__ring">${avatarHtml(key)}</div><h1>${esc(name)}</h1>
+      <p>${name === fmtPhone(num) ? '' : esc(fmtPhone(num))}</p><div class="call__state">${status}</div></div>
+    ${routes.length > 2 ? `<div class="call__routes">${routes.map((r) => `<button class="${s.route === r ? 'on' : ''}" data-r="${esc(r)}" type="button">${NAMES[r] || esc(r)}</button>`).join('')}</div>` : ''}
+    ${call.gw ? `<div class="call__note">صدا و میکروفون این تماس روی «${esc(call.name)}» است</div>` : ''}
+    ${s.control === false ? '<div class="call__note">برای بلوتوث و قطع مطمئن، nsms را روی گوشی سیم‌کارت‌دار «برنامه تلفن پیش‌فرض» کنید</div>' : ''}
+    ${s.incoming ? '' : `<div class="call__ctl"><div><button class="cbtn ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button" aria-label="بی‌صدا">${ICON.mic}</button>بی‌صدا</div>
+      <div><button class="cbtn ${spk ? 'on' : ''}" data-r="${spk ? 'earpiece' : 'speaker'}" type="button" aria-label="بلندگو">${ICON.speaker}</button>بلندگو</div></div>`}
+    <div class="call__end"><div>${hang}${s.incoming ? 'رد' : 'پایان'}</div>${s.incoming ? `<div><button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>پاسخ</div>` : ''}</div>`;
 }
 $('#call-bar').addEventListener('click', (e) => {
   const r = e.target.closest('[data-r]'), a = e.target.closest('[data-a]');
+  const m = e.target.closest('[data-min]');
   if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
+  else if (m && call) { call.min = m.dataset.min === '1'; renderCall(); }
 });
 $('#th-call').addEventListener('click', () => askCallLine(current));
 
@@ -918,30 +977,43 @@ if (!native) matchMedia('(prefers-color-scheme: dark)').addEventListener('change
 const stack = [{ name: 'list' }];
 let current = null;
 
+const TABS = ['list', 'dial', 'devices', 'settings'];
 function show(route, dir) {
+  $('#nav').hidden = !TABS.includes(route.name);
+  $$('#nav [data-tab]').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === route.name));
   const target = $('#scr-' + route.name);
   const prev = $$('.screen').find((s) => !s.hidden && s !== target);
   target.hidden = false;
   target.classList.remove('enter', 'leave');
   if (prev) {
-    if (dir === 'back') {
+    const hide = () => { if (prev.id !== 'scr-' + topScreen()) prev.hidden = true; prev.classList.remove('leave'); };
+    if (dir === 'tab') { target.style.zIndex = ''; hide(); }
+    else if (dir === 'back') {
       prev.classList.add('leave');
-      setTimeout(() => { prev.hidden = true; prev.classList.remove('leave'); }, 230);
+      setTimeout(hide, 230);
     } else {
       void target.offsetWidth;
       target.classList.add('enter');
       target.style.zIndex = stack.length;
-      setTimeout(() => { prev.hidden = true; }, 290);
+      setTimeout(hide, 290);
     }
   }
   if (route.name === 'list') { current = null; renderList(); }
   if (route.name === 'thread') openThread(route.phone);
   if (route.name === 'new') openNew();
   if (route.name === 'dial') openDial();
-  if (route.name === 'settings') openSettings();
+  if (['settings', 'api', 'devices'].includes(route.name)) openSettings();
+  if (route.name === 'sip') openSipSettings();
 }
 function go(name, extra) {
   closeOverlays();
+  if (TABS.includes(name)) {
+    if (topScreen() === name) return;
+    stack.length = 1;
+    if (name !== 'list') stack.push({ name });
+    show(stack[stack.length - 1], 'tab');
+    return;
+  }
   const route = { name, ...extra };
   stack.push(route);
   show(route, 'fwd');
@@ -949,19 +1021,21 @@ function go(name, extra) {
 function goBack() {
   if (!$('#scanner').hidden) { stopScanner(); return true; }
   if (closeOverlays()) return true;
+  if (call && call.state && !call.min) { call.min = true; renderCall(); return true; }
   if (stack.length <= 1) return false;
   if (document.activeElement) document.activeElement.blur();
   const leaving = stack.pop();
   if (leaving.name === 'thread') saveDraft();
-  show(stack[stack.length - 1], 'back');
+  show(stack[stack.length - 1], TABS.includes(leaving.name) ? 'tab' : 'back');
   return true;
 }
 function replace(name, extra) { stack.pop(); go(name, extra); }
 const topScreen = () => stack[stack.length - 1].name;
 function rerender() {
-  if (topScreen() === 'list') renderList();
   if (topScreen() === 'thread' && current) { renderMessages(); renderLineChip(); }
-  if (topScreen() === 'settings') renderLinesSettings();
+  if (topScreen() === 'list') renderList();
+  else setBadge(allKeys().filter((k) => unreadIn(k, messagesOf(k))).length);
+  if (['settings', 'devices'].includes(topScreen())) renderLinesSettings();
 }
 document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-go]');
@@ -1054,14 +1128,15 @@ function highlight(text, q) {
   return esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
 }
 
-function renderFilter() {
+function renderFilter(unread) {
   const lines = allLines().filter((l) => l !== 'api' || apiConfigured() || Object.values(state.threads).some((t) => t.messages.length) ||
     Object.keys(state.apiIn).length > 0);
   const el = $('#line-filter');
-  el.hidden = lines.length < 2;
-  if (filter !== 'all' && !lines.includes(filter)) filter = 'all';
+  el.hidden = lines.length < 2 && !unread && filter !== 'unread';
+  if (filter !== 'all' && filter !== 'unread' && !lines.includes(filter)) filter = 'all';
   el.innerHTML = [`<button class="chip ${filter === 'all' ? 'is-on' : ''}" data-f="all">همه</button>`]
-    .concat(lines.map((l) => `<button class="chip ${filter === l ? 'is-on' : ''}" data-f="${l}">${lineBadge(l)} ${lineName(l)}</button>`)).join('');
+    .concat(unread || filter === 'unread' ? `<button class="chip ${filter === 'unread' ? 'is-on' : ''}" data-f="unread">خوانده‌نشده · ${toFaDigits(unread)}</button>` : [])
+    .concat((lines.length < 2 ? [] : lines).map((l) => `<button class="chip ${filter === l ? 'is-on' : ''}" data-f="${l}">${lineBadge(l)} ${lineName(l)}</button>`)).join('');
 }
 $('#line-filter').addEventListener('click', (e) => {
   const b = e.target.closest('[data-f]');
@@ -1070,19 +1145,24 @@ $('#line-filter').addEventListener('click', (e) => {
 
 function renderList() {
   $('#perm-banner').hidden = !native || gwLines().length > 0 || (perm.sms && perm.send && perm.phone);
-  renderFilter();
   const q = $('#search').value.trim();
   const qn = toEnDigits(q).replace(/\s/g, '');
   let items = allKeys().map((k) => ({ key: k, msgs: messagesOf(k), updated: threadUpdated(k) }));
-  if (filter !== 'all') items = items.filter((t) => t.msgs.some((m) => m.line === filter));
+  for (const t of items) t.unread = unreadIn(t.key, t.msgs);
+  const unread = items.filter((t) => t.unread).length;
+  setBadge(unread);
+  renderFilter(unread);
+  renderListStatus();
+  if (filter === 'unread') items = items.filter((t) => t.unread);
+  else if (filter !== 'all') items = items.filter((t) => t.msgs.some((m) => m.line === filter));
   if (q) {
     items = items.filter((t) => (state.names[t.key] || '').includes(q) || t.key.toLowerCase().includes(q.toLowerCase()) ||
       (qn && t.key.includes(qn)) || t.msgs.some((m) => m.text.includes(q)));
   }
   items.sort((a, b) => b.updated - a.updated);
-  $('#threads').innerHTML = items.slice(0, 400).map(({ key, msgs, updated }) => {
+  $('#threads').innerHTML = items.slice(0, 400).map(({ key, msgs, updated, unread: n }) => {
     const t = state.threads[key];
-    const shown = filter === 'all' ? msgs : msgs.filter((m) => m.line === filter);
+    const shown = filter === 'all' || filter === 'unread' ? msgs : msgs.filter((m) => m.line === filter);
     const last = shown[shown.length - 1];
     const used = [...new Set(msgs.map((m) => m.line))].sort();
     let snippet = '', cls = '';
@@ -1094,16 +1174,22 @@ function renderList() {
       if (m.status === 'failed') { cls = 'is-failed'; snippet = `${ICON.error}<span>ارسال نشد: ${highlight(m.text, q)}</span>`; }
       else snippet = `<span>${m.dir === 'out' ? 'شما: ' : ''}${highlight(m.text, q)}</span>`;
     }
-    return `<li class="thread" data-phone="${esc(key)}">
+    return `<li class="thread ${n ? 'is-unread' : ''}" data-phone="${esc(key)}">
       ${avatarHtml(key)}
       <div class="thread__main">
-        <div class="thread__top"><div class="thread__name"><span>${highlight(displayName(key), q)}</span>
-          <span class="thread__lines">${used.map(lineBadge).join('')}</span></div>
+        <div class="thread__top"><div class="thread__name"><span>${highlight(displayName(key), q)}</span></div>
         <div class="thread__time">${updated ? listTime(updated) : ''}</div></div>
-        <div class="thread__snippet ${cls}">${snippet}</div>
+        <div class="thread__row"><div class="thread__snippet ${cls}">${snippet}</div>${n ? `<span class="count">${toFaDigits(n)}</span>` : ''}</div>
+        <div class="thread__lines">${used.map((l) => `<span class="ltag ltag--${lineCls(l)}">${lineName(l)}</span>`).join('')}</div>
       </div></li>`;
   }).join('');
-  $('#threads-empty').hidden = items.length > 0 || !!q;
+  $('#threads-empty').hidden = items.length > 0 || !!q || filter !== 'all';
+}
+function renderListStatus() {
+  const on = state.settings.link.use ? state.gwDevices.filter((d) => d.online).length : 0;
+  const parts = [on && `${toFaDigits(on)} دستگاه متصل`, sip.reg === 'registered' && 'خط SIP وصل است'].filter(Boolean);
+  $('#list-status').hidden = !parts.length;
+  $('#list-status').innerHTML = parts.length ? `<i class="dot"></i>${parts.join(' · ')}` : '';
 }
 
 $('#threads').addEventListener('click', (e) => {
@@ -1172,6 +1258,7 @@ function renderLineChip() {
   const line = lineForThread(current);
   $('#line-chip').innerHTML = line ? `${lineBadge(line)}${ICON.down}` : `<span class="lb">!</span>`;
   $('#line-chip').dataset.line = line || '';
+  $('#th-line').innerHTML = line ? `<span class="ltag ltag--${lineCls(line)}">${lineName(line)}</span>` : '';
 }
 
 $('#line-chip').addEventListener('click', () => {
@@ -1192,7 +1279,7 @@ $('#line-chip').addEventListener('click', () => {
       state.lineOf[key] = l;
       save();
       renderLineChip();
-      if (l === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('settings'); }
+      if (l === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('api'); }
     },
   }));
   if (native && !perm.send) {
@@ -1203,6 +1290,7 @@ $('#line-chip').addEventListener('click', () => {
 
 function renderMessages(popId) {
   const key = current;
+  markRead(key);
   const msgs = messagesOf(key);
   const el = $('#messages');
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1308,7 +1396,7 @@ $('#send').addEventListener('click', () => {
     snack(isMobile(key) ? 'هیچ خطی برای ارسال در دسترس نیست' : 'برای این شماره سیم‌کارت لازم است');
     return;
   }
-  if (line === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('settings'); return; }
+  if (line === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('api'); return; }
   const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, ts: Date.now(), status: 'sending', dir: 'out', line, key };
   const t = getThread(key);
   if (line === 'api') t.messages.push(m); else state.simOut.push(m);
@@ -1454,7 +1542,16 @@ function openSettings() {
   setInboxStatus(inboxMode() ? (inboxStatus || 'برای دریافت لمس کنید') : 'تنظیم نشده', /توکن|خطا|اتصال|کلید|نتوانست/.test(inboxStatus));
   renderLinesSettings();
   openLinkSettings();
-  openSipSettings();
+  loadSip();
+}
+function renderDevices() {
+  const ds = state.settings.link.use ? state.gwDevices : [];
+  $('#devices-title').hidden = !ds.length;
+  $('#devices-title').textContent = `گوشی‌هایی که از سیمشان استفاده می‌کنید · ${toFaDigits(ds.length)}`;
+  $('#devices-list').innerHTML = ds.map((d) => `<div class="card dev"><span class="tile ${d.online ? '' : 'tile--grey'}">${ICON.device}</span>
+    <div class="row__main"><b>${esc(d.name || 'گوشی دیگر')}</b>
+      <span class="dev__state ${!d.online ? 'off' : d.via === 'direct' ? 'on' : 'relay'}"><i class="dot"></i>${!d.online ? 'آفلاین' : d.via === 'direct' ? 'مستقیم روی وای‌فای' : 'از راه سرور'}</span>
+      <div class="thread__lines">${(d.sims || []).map((s) => `<span class="ltag ltag--gw">سیم ${toFaDigits(s.slot + 1)}${s.carrier ? ' · ' + esc(s.carrier) : ''}</span>`).join('')}</div></div></div>`).join('');
 }
 function renderLinesSettings() {
   const rows = sims.map((s) => {
@@ -1472,9 +1569,10 @@ function renderLinesSettings() {
       <div class="line-row__sub">دسترسی داده نشده</div></div><span class="line-row__state off">غیرفعال</span></div>`);
   }
   rows.push(`<div class="line-row">${lineBadge('api')}<div class="line-row__main"><div class="line-row__title">خط API نواتل</div>
-    <div class="line-row__sub">${apiConfigured() ? fmtPhone(state.settings.src) : 'کلید و قالب را در پایین وارد کنید'}</div></div>
+    <div class="line-row__sub">${apiConfigured() ? fmtPhone(state.settings.src) : 'کلید و قالب را در «خط API نواتل» وارد کنید'}</div></div>
     <span class="line-row__state ${apiConfigured() ? 'on' : 'off'}">${apiConfigured() ? 'فعال' : 'تنظیم نشده'}</span></div>`);
   $('#lines-list').innerHTML = rows.join('');
+  renderDevices();
   $('#perm-box').hidden = !native || (perm.sms && perm.send && perm.phone);
   $('#default-line').innerHTML = allLines().map((l) =>
     `<button class="chip ${state.settings.defaultLine === l ? 'is-on' : ''}" data-dl="${l}" type="button">${lineBadge(l)} ${lineName(l)}</button>`).join('');
@@ -1526,6 +1624,7 @@ $('#toggle-key').addEventListener('click', () => {
   const i = $('#set-key');
   i.type = i.type === 'password' ? 'text' : 'password';
 });
+$('#open-app-settings').addEventListener('click', () => native && native.openAppSettings());
 $('#clear-all').addEventListener('click', async () => {
   const ok = await confirmDialog({
     title: 'حذف همه گفتگوهای اپ؟',
@@ -1585,5 +1684,18 @@ $('#dial-pad').addEventListener('click', (e) => {
 });
 $('#dial-del').addEventListener('click', () => { dialBuf = dialBuf.slice(0, -1); renderDial(); });
 $('#dial-del').addEventListener('contextmenu', (e) => { e.preventDefault(); dialBuf = ''; renderDial(); });
-$('#dial-call').addEventListener('click', () => { if (isDialable(dialBuf)) startCall(dialBuf, $('#dial-line').value); });
+$('#dial-call').addEventListener('click', () => { if (isDialable(dialBuf)) startCall(dialBuf, dialLine); });
+$('#dial-lines').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-l]');
+  if (b) { dialLine = b.dataset.l; renderDialLines(); }
+});
+$('#dial-who').addEventListener('click', (e) => { if (e.target.dataset.k) { dialBuf = e.target.dataset.k; renderDial(); } });
+onLongPress($('#dial-pad'), '[data-d="0"]', () => { if (dialBuf.length < 20) { dialBuf += '+'; renderDial(); } });
 $('#dial-setdefault').addEventListener('click', () => { if (native && native.requestDialer) native.requestDialer(); });
+
+// با باز شدن صفحه‌کلید نوار پایین کنار برود
+let fullH = innerHeight;
+window.addEventListener('resize', () => {
+  fullH = Math.max(fullH, innerHeight);
+  document.body.classList.toggle('kb', innerHeight < fullH * 0.75);
+});
