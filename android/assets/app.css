@@ -442,3 +442,16 @@ html.dark .msg.out.line-sim2 .bubble { background: #a5560c; }
 .row .radio.on { box-shadow: inset 0 0 0 7px var(--primary); }
 .row.is-disabled { opacity: .45; }
 .sheet__head p { white-space: pre-line; }
+
+/* نوار تماس */
+.call-bar { position: fixed; inset-inline: 10px; bottom: 10px; z-index: 40; background: var(--surface, #fff); color: var(--text);
+  border: 1px solid var(--line, #dde3e8); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.18); max-width: 440px; margin: auto; }
+html.dark .call-bar { background: #1b2530; }
+.call-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.call-head b { font-size: 16px; } .call-head span { font-size: 13px; color: var(--muted, #5d6b78); }
+.call-routes, .call-actions { display: flex; gap: 8px; }
+.call-routes { margin-bottom: 8px; flex-wrap: wrap; }
+.call-r, .call-b { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid var(--line, #dde3e8); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.call-r.on, .call-b.on { background: var(--primary-soft, #e3f1f4); color: var(--on-primary-soft, #0b7285); border-color: transparent; }
+.call-b.hang { background: #d33; color: #fff; border-color: #d33; flex: 2; font-weight: 600; }
+.call-note { margin-top: 8px; font-size: 12px; color: var(--muted, #5d6b78); }

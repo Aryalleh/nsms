@@ -162,7 +162,7 @@ function apiConfigured() {
 // ---------------------------------------------------------------- lines
 // خط = 'api' یا 'sim:<subId>' یا 'gw:<deviceId>:<subId>' (سیم‌کارت گوشی دیگر)
 let sims = [];                         // [{subId, slot, carrier}]
-let perm = { sms: false, send: false, phone: false, contacts: false };
+let perm = { sms: false, send: false, phone: false, contacts: false, call: false };
 let simMsgs = {};                      // key -> پیام‌های پایگاه پیامک گوشی
 
 const simOf = (line) => sims.find((s) => 'sim:' + s.subId === line);
@@ -649,6 +649,79 @@ function setInboxStatus(text, isError) {
 const INBOX_EVERY = 20e3;
 setInterval(() => { if (!document.hidden) fetchInbox(false); }, INBOX_EVERY);
 
+// ---------------------------------------------------------------- voice calls (remote host)
+let call = null;
+function callableLine(key) {
+  const ok = (l) => l && l !== 'api' && (isGw(l)
+    ? (gwOf(l).device && (!gwOf(l).device.caps || gwOf(l).device.caps.call !== false))
+    : perm.call);
+  const cur = lineForThread(key);
+  return ok(cur) ? cur : (allLines().find(ok) || null);
+}
+const canCall = (key) => !!(native && native.placeCall && canReply(key) && callableLine(key));
+
+async function startCall(key) {
+  const line = callableLine(key);
+  if (!line) return;
+  if (!isGw(line)) {
+    const r = await callNative('placeCall', simOf(line).subId, key);
+    if (r.code < 0) snack(r.code === -2 ? 'اجازه تماس داده نشده' : 'تماس برقرار نشد');
+    return;
+  }
+  const g = gwOf(line);
+  call = { dev: g.id, rev: -1, name: g.device.name, state: { active: true, state: 'dialing', number: key, routes: ['earpiece', 'speaker'] } };
+  renderCall();
+  try {
+    const r = await callNative('linkCall', 'call', JSON.stringify({ device: g.id, sub: g.sub, dest: key }));
+    if (r.error || (r.code != null && r.code < 0)) throw 0;
+  } catch (e) { snack('تماس برقرار نشد'); }
+  pollCall();
+}
+async function pollCall() {
+  if (!call) return;
+  clearTimeout(call.timer);
+  let r;
+  try { r = await callNative('linkCall', 'call_state', JSON.stringify({ device: call.dev, rev: call.rev })); } catch (e) { r = {}; }
+  if (!call) return;
+  if (r.rev != null) call.rev = r.rev;
+  call.state = r.state && r.state.active ? r.state : null;
+  renderCall();
+  if (call.state) call.timer = setTimeout(pollCall, 1500);
+  else call = null;
+}
+async function sendCallCtl(action) {
+  if (!call) return;
+  const dev = call.dev;
+  if (action === 'hangup') { call = null; renderCall(); try { await callNative('linkCall', 'call_ctl', JSON.stringify({ device: dev, action })); } catch (e) {} return; }
+  try { await callNative('linkCall', 'call_ctl', JSON.stringify({ device: dev, action })); } catch (e) {}
+  setTimeout(pollCall, 250);
+}
+const CALL_STATE = { dialing: 'در حال تماس…', ringing: 'زنگ می‌خورد…', active: 'در حال مکالمه', held: 'در انتظار', ended: 'پایان یافت' };
+let callSig = '';
+function renderCall() {
+  const bar = $('#call-bar');
+  if (!call || !call.state) { bar.hidden = true; bar.innerHTML = ''; callSig = ''; return; }
+  const s = call.state, routes = s.routes || ['earpiece', 'speaker'];
+  const sig = JSON.stringify([call.name, s]);
+  bar.hidden = false;
+  if (sig === callSig) return;   // فقط وقتی چیزی عوض شد دوباره بساز تا دکمه زیر انگشت ناپدید نشود
+  callSig = sig;
+  const rBtn = (r, label) => routes.includes(r) ? `<button class="call-r ${s.route === r ? 'on' : ''}" data-r="${r}" type="button">${label}</button>` : '';
+  bar.innerHTML = `<div class="call-head"><b>${esc(call.name || displayName(s.number || current))}</b>
+      <span>${esc(fmtPhone(s.number || current))} · ${CALL_STATE[s.state] || ''}</span></div>
+    <div class="call-routes">${rBtn('earpiece', 'گوشی')}${rBtn('speaker', 'اسپیکر')}${rBtn('bluetooth', 'بلوتوث')}${rBtn('wired', 'هندزفری')}</div>
+    <div class="call-actions">
+      <button class="call-b ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button">${s.muted ? 'صدا' : 'بی‌صدا'}</button>
+      ${s.incoming ? '<button class="call-b" data-a="answer" type="button">پاسخ</button>' : ''}
+      <button class="call-b hang" data-a="hangup" type="button">قطع</button></div>
+    ${s.control === false ? '<div class="call-note">برای بلوتوث و قطع مطمئن، nsms را روی آن گوشی «برنامه تلفن پیش‌فرض» کنید</div>' : ''}`;
+}
+$('#call-bar').addEventListener('click', (e) => {
+  const r = e.target.closest('[data-r]'), a = e.target.closest('[data-a]');
+  if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
+});
+$('#th-call').addEventListener('click', () => startCall(current));
+
 // ---------------------------------------------------------------- theme
 function applyTheme() {
   const dark = native ? native.isDark() : matchMedia('(prefers-color-scheme: dark)').matches;
@@ -906,6 +979,7 @@ function openThread(key) {
   autoGrow();
   updateComposer();
   renderLineChip();
+  $('#th-call').hidden = !canCall(key);
   renderMessages();
   if (reply && !messagesOf(key).length) setTimeout(() => box.focus(), 320);
 }

@@ -220,6 +220,20 @@ final class Link {
 
     // ------------------------------------------------------------ background (InboxJob)
 
+    /** op: call | call_ctl | call_state؛ همان مسیر مستقیم/سرور send را دارد */
+    static JSONObject callOp(Context ctx, String op, JSONObject body) throws Exception {
+        SharedPreferences p = prefs(ctx);
+        String device = body.optString("device");
+        if (directOn(p) && (peerId.isEmpty() || peerId.equals(device))) {
+            try {
+                JSONObject r = direct(ctx, p, op, body, 15000);
+                if (!r.has("error")) return r;
+            } catch (Exception e) { if (!serverOn(p)) throw e; }
+        }
+        if (!serverOn(p)) throw new Exception("unreachable");
+        return server(p, op, body);
+    }
+
     static synchronized void markSeen(Context ctx, String device, long last) {
         SharedPreferences p = prefs(ctx);
         if (last > p.getLong("seen_" + device, -1)) p.edit().putLong("seen_" + device, last).commit();

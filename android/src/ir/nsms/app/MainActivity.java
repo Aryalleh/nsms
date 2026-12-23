@@ -194,7 +194,9 @@ public class MainActivity extends Activity {
                     .put("sms", has(ctx, Manifest.permission.READ_SMS))
                     .put("send", has(ctx, Manifest.permission.SEND_SMS))
                     .put("phone", has(ctx, Manifest.permission.READ_PHONE_STATE))
-                    .put("contacts", has(ctx, Manifest.permission.READ_CONTACTS));
+                    .put("contacts", has(ctx, Manifest.permission.READ_CONTACTS))
+                    .put("call", Telephony.canCall(ctx))
+                    .put("dialer", CallService.self != null);
             JSONArray sims = new JSONArray();
             if (Build.VERSION.SDK_INT < 22) { // فهرست سیم‌کارت‌ها در این نسخه وجود ندارد
                 sims.put(new JSONObject().put("subId", -1).put("slot", 0).put("carrier", ""));
@@ -390,7 +392,8 @@ public class MainActivity extends Activity {
                     pendingPermsCb = id;
                     requestPermissions(new String[]{
                             Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS,
-                            Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS}, REQ_SMS);
+                            Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS,
+                            Manifest.permission.CALL_PHONE}, REQ_SMS);
                 }
             });
         }
@@ -498,7 +501,8 @@ public class MainActivity extends Activity {
                         JSONObject b = new JSONObject(json);
                         JSONObject r = "devices".equals(op) ? Link.devices(MainActivity.this)
                                 : "messages".equals(op) ? Link.messages(MainActivity.this, b.getString("device"), b.optLong("after"))
-                                : Link.send(MainActivity.this, b);
+                                : "send".equals(op) ? Link.send(MainActivity.this, b)
+                                : Link.callOp(MainActivity.this, op, b);
                         resolve(id, r.toString());
                     } catch (Exception e) {
                         resolve(id, "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}");
@@ -510,6 +514,38 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void linkSeen(String device, String last) {
             try { Link.markSeen(MainActivity.this, device, Long.parseLong(last)); } catch (Exception ignored) { }
+        }
+
+        /** تماس با سیم‌کارت همین گوشی (گوشی دیگر از راه linkCall استفاده می‌کند) */
+        @JavascriptInterface
+        public void placeCall(final int sub, final String dest, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { resolve(id, "{\"code\":" + Telephony.placeCall(MainActivity.this, sub, dest) + "}"); }
+            });
+        }
+
+        @JavascriptInterface
+        public void callState(final int id) { resolve(id, Telephony.state(MainActivity.this).toString()); }
+
+        /** nsms را «برنامه تلفن پیش‌فرض» کند تا کنترل کامل خروجی صدا و قطع تماس ممکن شود */
+        @JavascriptInterface
+        public void requestDialer() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
+                            if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER) && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER))
+                                startActivity(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER));
+                        } else {
+                            startActivity(new Intent("android.telecom.action.CHANGE_DEFAULT_DIALER")
+                                    .putExtra("android.telecom.extra.CHANGE_DEFAULT_DIALER_PACKAGE_NAME", getPackageName()));
+                        }
+                    } catch (Exception ignored) { }
+                }
+            });
         }
 
         @JavascriptInterface

@@ -61,6 +61,7 @@ class Gateway:
             CREATE INDEX IF NOT EXISTS jobs_dev ON jobs(device, state);
             CREATE TABLE IF NOT EXISTS messages(device TEXT, mid INTEGER, addr TEXT, body TEXT, ts INTEGER,
                 type INTEGER, sub INTEGER, stored REAL, PRIMARY KEY(device, mid));
+            CREATE TABLE IF NOT EXISTS calls(device TEXT PRIMARY KEY, req TEXT, ctl TEXT, state TEXT, rev INTEGER, updated REAL);
             CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY, name TEXT, hash TEXT UNIQUE, created REAL, used REAL);
         """)
 
@@ -84,7 +85,9 @@ class Gateway:
     def handle(self, op, body):
         """Returns the reply dict, or None for an unknown op. Raises ValueError on bad input."""
         fn = {"devices": self.devices, "send": self.send, "status": self.status, "cancel": self.cancel,
-              "messages": self.messages, "poll": self.poll, "result": self.result, "push": self.push}.get(op)
+              "messages": self.messages, "poll": self.poll, "result": self.result, "push": self.push,
+              "call": self.call, "call_ctl": self.call_ctl, "call_state": self.call_state,
+              "call_poll": self.call_poll, "call_set": self.call_set}.get(op)
         if fn is None:
             return None
         if not isinstance(body, dict):
@@ -98,6 +101,7 @@ class Gateway:
     def _prune(self):
         now = time.time()
         self.db.execute("UPDATE jobs SET state='expired' WHERE state='queued' AND created<?", (now - JOB_TTL,))
+        self.db.execute("DELETE FROM calls WHERE updated<?", (now - 3600,))
         if now - self.last_prune > 600:
             self.last_prune = now
             self.db.execute("DELETE FROM jobs WHERE created<?", (now - self.keep,))
@@ -174,6 +178,62 @@ class Gateway:
                 return {"jobs": [dict(zip(("id", "sub", "dest", "text"), r)) for r in rows]}
             if not self._wait(deadline):
                 return {"jobs": []}
+
+    # ---- remote calls: the client asks the gateway phone to dial and to steer its audio
+
+    CTL = ("speaker", "earpiece", "bluetooth", "wired", "mute", "unmute", "hangup", "answer")
+
+    def _bump(self, dev, **cols):
+        cols.setdefault("updated", time.time())
+        keys = ("req", "ctl", "state", "rev", "updated")
+        vals = {k: cols.get(k) for k in keys}
+        self.db.execute(
+            "INSERT INTO calls(device,req,ctl,state,rev,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET "
+            + ", ".join("%s=COALESCE(?, %s)" % (k, k) for k in keys),
+            (dev, vals["req"], vals["ctl"], vals["state"], vals["rev"], vals["updated"]) + tuple(vals[k] for k in keys))
+        self.cond.notify_all()
+
+    def call(self, b):
+        dev, dest = _ident(b.get("device"), "device"), str(b.get("dest") or "")
+        if not DEST_RE.fullmatch(dest):
+            raise ValueError("bad dest")
+        self._bump(dev, req=json.dumps({"sub": int(b.get("sub", -1)), "dest": dest}))
+        return {"ok": True}
+
+    def call_ctl(self, b):
+        dev, action = _ident(b.get("device"), "device"), str(b.get("action") or "")
+        if action not in self.CTL:
+            raise ValueError("bad action")
+        row = self.db.execute("SELECT ctl FROM calls WHERE device=?", (dev,)).fetchone()
+        ctl = (json.loads(row[0]) if row and row[0] else [])[-7:] + [action]
+        self._bump(dev, ctl=json.dumps(ctl))
+        return {"ok": True}
+
+    def call_state(self, b):
+        dev, deadline, rev = _ident(b.get("device"), "device"), self._deadline(b), b.get("rev")
+        while True:
+            row = self.db.execute("SELECT state,rev FROM calls WHERE device=?", (dev,)).fetchone()
+            cur = row[1] if row else 0
+            if rev is None or cur != rev or not self._wait(deadline):
+                return {"state": json.loads(row[0]) if row and row[0] else None, "rev": cur or 0}
+
+    def call_poll(self, b):
+        dev, deadline = _ident(b.get("device"), "device"), self._deadline(b)
+        while True:
+            row = self.db.execute("SELECT req,ctl FROM calls WHERE device=?", (dev,)).fetchone()
+            req = json.loads(row[0]) if row and row[0] else None
+            ctl = json.loads(row[1]) if row and row[1] else []
+            if req or ctl:
+                self.db.execute("UPDATE calls SET req=NULL, ctl=NULL, updated=? WHERE device=?", (time.time(), dev))
+                return {"req": req, "ctl": ctl}
+            if not self._wait(deadline):
+                return {"req": None, "ctl": []}
+
+    def call_set(self, b):
+        dev = _ident(b.get("device"), "device")
+        row = self.db.execute("SELECT rev FROM calls WHERE device=?", (dev,)).fetchone()
+        self._bump(dev, state=json.dumps(b.get("state")), rev=(row[0] or 0 if row else 0) + 1)
+        return {"ok": True}
 
     def result(self, b):
         code = int(b.get("code") or 0)

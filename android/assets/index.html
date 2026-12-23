@@ -58,6 +58,9 @@
       <div class="appbar__name" id="th-name"></div>
       <div class="appbar__sub" id="th-sub"></div>
     </div>
+    <button class="icon-btn" id="th-call" aria-label="تماس" hidden>
+      <svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>
+    </button>
     <button class="icon-btn" id="th-menu" aria-label="گزینه‌ها">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
     </button>
@@ -255,11 +258,12 @@
         <div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div>
       </button>
     </div>
-    <p class="version">نسخه ۴٫۱</p>
+    <p class="version">نسخه ۴٫۲</p>
   </main>
 </section>
 
 <!-- ===================== شیت و دیالوگ ===================== -->
+<div class="call-bar" id="call-bar" hidden></div>
 <div class="scrim" id="scrim" hidden></div>
 <div class="sheet" id="sheet" hidden></div>
 <div class="dialog" id="dialog" hidden></div>

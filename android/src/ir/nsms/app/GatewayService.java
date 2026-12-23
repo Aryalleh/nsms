@@ -53,6 +53,7 @@ public class GatewayService extends Service {
     private WifiManager.WifiLock wifi;
     private WifiManager.MulticastLock multicast;
     private ContentObserver observer;
+    private android.telephony.PhoneStateListener psl;
 
     /** شروع یا توقف بر اساس تنظیمات */
     static void apply(Context ctx) {
@@ -102,6 +103,8 @@ public class GatewayService extends Service {
         run = null;
         status = "";
         if (observer != null) getContentResolver().unregisterContentObserver(observer);
+        try { if (psl != null) ((android.telephony.TelephonyManager) getSystemService(TELEPHONY_SERVICE)).listen(psl, android.telephony.PhoneStateListener.LISTEN_NONE); } catch (Exception ignored) { }
+        CallService.onChange = null;
         try { if (multicast != null) multicast.release(); } catch (Exception ignored) { }
         try { if (wifi != null) wifi.release(); } catch (Exception ignored) { }
         if (wake != null && wake.isHeld()) wake.release();
@@ -112,6 +115,26 @@ public class GatewayService extends Service {
         SharedPreferences p = Link.prefs(this);
         return p.getString("mode", "") + "|" + p.getString("name", "") + "|" + p.getString("svcUrl", "") + "|"
                 + p.getString("svcKey", "") + "|" + Link.ownCode(this, false);
+    }
+
+    /** وضعیت تماس گوشی را دنبال می‌کند تا حتی بدون برنامه تلفن پیش‌فرض بشود «در حال تماس/زنگ/آزاد» را گزارش داد */
+    private void monitor() {
+        if (psl != null || Build.VERSION.SDK_INT < 23) return;
+        try {
+            final android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) getSystemService(TELEPHONY_SERVICE);
+            psl = new android.telephony.PhoneStateListener() {
+                @Override
+                public void onCallStateChanged(int state, String number) {
+                    Telephony.monState = state == android.telephony.TelephonyManager.CALL_STATE_RINGING ? "ringing"
+                            : state == android.telephony.TelephonyManager.CALL_STATE_OFFHOOK ? "active" : "idle";
+                    if (state == android.telephony.TelephonyManager.CALL_STATE_IDLE) Telephony.dialed = "";
+                    Telephony.REV.incrementAndGet();
+                    Run r = run;
+                    if (r != null) r.callPush.release();
+                }
+            };
+            tm.listen(psl, android.telephony.PhoneStateListener.LISTEN_CALL_STATE);
+        } catch (Exception e) { psl = null; }
     }
 
     private boolean granted(String p) {
@@ -238,7 +261,7 @@ public class GatewayService extends Service {
 
     private JSONObject hello() throws Exception {
         return new JSONObject().put("id", Link.deviceId(this)).put("name", Link.prefs(this).getString("name", Build.MODEL))
-                .put("sims", new JSONObject(MainActivity.simInfoJson(this)).optJSONArray("sims"));
+                .put("sims", new JSONObject(MainActivity.simInfoJson(this)).optJSONArray("sims")).put("caps", Telephony.caps(this));
     }
 
     // ------------------------------------------------------------ run
@@ -251,7 +274,7 @@ public class GatewayService extends Service {
         volatile ServerSocket tcp;
         volatile DatagramSocket udp;
         volatile String server = "", direct = "";
-        final Semaphore slots = new Semaphore(8), pushNow = new Semaphore(1);
+        final Semaphore slots = new Semaphore(8), pushNow = new Semaphore(1), callPush = new Semaphore(0);
 
         Run(String sig) {
             this.sig = sig;
@@ -266,10 +289,14 @@ public class GatewayService extends Service {
 
         void start() {
             startId();
+            monitor();
+            CallService.onChange = new Runnable() { @Override public void run() { Run r = run; if (r != null) r.callPush.release(); } };
             SharedPreferences p = Link.prefs(GatewayService.this);
             if (Link.serverOn(p)) {
                 thread(new Runnable() { @Override public void run() { pollLoop(); } });
                 thread(new Runnable() { @Override public void run() { pushLoop(); } });
+                thread(new Runnable() { @Override public void run() { callLoop(); } });
+                thread(new Runnable() { @Override public void run() { callStateLoop(); } });
             }
             if (Link.directOn(p) && key != null) {
                 thread(new Runnable() { @Override public void run() { tcpLoop(); } });
@@ -287,6 +314,7 @@ public class GatewayService extends Service {
         void stop() {
             alive = false;
             pushNow.release();
+            callPush.release();
             try { if (tcp != null) tcp.close(); } catch (Exception ignored) { }
             if (udp != null) udp.close();
         }
@@ -343,6 +371,40 @@ public class GatewayService extends Service {
                         p.edit().putLong("pushed", m.getLong("last")).commit();
                     }
                 } catch (Exception e) { pause(5000); }
+            }
+        }
+
+        // ---- calls (server mode): take dial/control requests, publish call state
+
+        void callLoop() {
+            long wait = 2000;
+            while (alive) {
+                try {
+                    JSONObject r = Link.server(Link.prefs(GatewayService.this), "call_poll",
+                            new JSONObject().put("device", id).put("wait", 20));
+                    wait = 2000;
+                    JSONObject req = r.optJSONObject("req");
+                    if (req != null) Telephony.placeCall(GatewayService.this, req.optInt("sub", -1), req.optString("dest"));
+                    JSONArray ctl = r.optJSONArray("ctl");
+                    for (int i = 0; ctl != null && i < ctl.length(); i++) Telephony.control(GatewayService.this, ctl.getString(i));
+                } catch (Exception e) {
+                    pause(wait);
+                    wait = Math.min(wait * 2, 60000);
+                }
+            }
+        }
+
+        void callStateLoop() {
+            String last = "";
+            while (alive) {
+                try {
+                    callPush.tryAcquire(5, TimeUnit.SECONDS);
+                    String st = Telephony.state(GatewayService.this).toString();
+                    if (!st.equals(last)) {
+                        Link.server(Link.prefs(GatewayService.this), "call_set", new JSONObject().put("device", id).put("state", new JSONObject(st)));
+                        last = st;
+                    }
+                } catch (Exception e) { pause(4000); }
             }
         }
 
@@ -409,6 +471,12 @@ public class GatewayService extends Service {
                 if ("send".equals(op))
                     return new JSONObject().put("code",
                             sendOnce(q.optString("id"), q.optInt("sub", -1), q.optString("dest"), q.optString("text"))).toString();
+                if ("call".equals(op))
+                    return new JSONObject().put("code", Telephony.placeCall(GatewayService.this, q.optInt("sub", -1), q.optString("dest"))).toString();
+                if ("call_ctl".equals(op))
+                    return new JSONObject().put("ok", Telephony.control(GatewayService.this, q.optString("action"))).toString();
+                if ("call_state".equals(op))
+                    return new JSONObject().put("state", Telephony.state(GatewayService.this)).put("rev", Telephony.REV.get()).toString();
                 return "{\"error\":\"unknown op\"}";
             }
         };
