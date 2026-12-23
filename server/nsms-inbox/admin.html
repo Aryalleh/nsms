@@ -52,7 +52,7 @@ code { background:var(--soft); padding:6px 10px; border-radius:8px; display:bloc
   <p class="dim" id="login-err" role="alert"></p></section></main>
 <div id="app" hidden>
 <header><div class="bar"><b>مدیریت nsms</b><button id="refresh">تازه‌سازی</button><button id="logout">خروج</button></div>
-<nav id="tabs"><button data-t="home">وضعیت</button><button data-t="msgs">پیامک‌ها</button><button data-t="send">ارسال</button><button data-t="api">خط API</button><button data-t="keys">کلیدها</button></nav></header>
+<nav id="tabs"><button data-t="home">وضعیت</button><button data-t="msgs">پیامک‌ها</button><button data-t="send">ارسال</button><button data-t="api">خط API</button><button data-t="sip">دروازه SIP</button><button data-t="keys">کلیدها</button></nav></header>
 <main id="t-home"><section class="card stats" id="stats"></section>
   <section class="card"><h2>گوشی‌ها</h2><div id="devices"></div></section>
   <section class="card"><h2>پاک کردن متن‌ها</h2><p class="dim" id="keep"></p><button class="d" id="purge">پاک کردن همه پیامک‌ها از سرور</button></section></main>
@@ -63,6 +63,13 @@ code { background:var(--soft); padding:6px 10px; border-radius:8px; display:bloc
   <label class="full">متن<textarea id="s-text" rows="3" maxlength="2000" required></textarea></label><button class="p">ارسال</button></form></section>
   <section class="card"><h2>آخرین ارسال‌ها</h2><div id="jobs"></div></section></main>
 <main id="t-api"><section class="card"><h2>پیامک‌های دریافتی خط API، ۷ روز اخیر</h2><div id="inbox"></div></section></main>
+<main id="t-sip"><section class="card"><h2>دروازه SIP</h2>
+  <p class="dim" id="sip-off" hidden>دروازه SIP روی این سرور پیکربندی نشده است.</p>
+  <p class="dim" id="sip-info"></p><div id="sip-eps"></div></section>
+  <section class="card"><h2>افزودن نقطهٔ نرم‌افزاری (softphone)</h2>
+  <p class="dim">برای هر نرم‌افزار تلفن یک نام و رمز بسازید. تماس‌های خروجیِ آن از سیم‌کارت گوشی برقرار می‌شود.</p>
+  <form id="f-sip"><label>نام کاربری<input id="sip-name" maxlength="30" dir="ltr" required placeholder="alice"></label>
+  <label>رمز<input id="sip-pass" type="password" dir="ltr" minlength="8" required></label><button class="p">افزودن</button></form></section></main>
 <main id="t-keys"><section class="card"><h2>کلید تازه</h2><p class="dim">برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا اگر لازم شد فقط همان را باطل کنید. هر کلید می‌تواند پیامک بفرستد و بخواند.</p>
   <form id="f-key"><label>نام<input id="k-name" maxlength="60" required placeholder="مثلاً گوشی خانه"></label><button class="p">ساخت کلید</button></form>
   <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود. آن را در «کلید سرویس» اپ وارد کنید:</p><code id="k-val"></code>
@@ -172,12 +179,27 @@ async function inbox() {
       el('div', {}, el('bdi', { textContent: m.addr || '' }), ' ', el('small', { textContent: when(Date.parse(m.time)) })), el('div', { className: 'body', dir: 'auto', textContent: m.body || '' })))), 'پیامکی نیست.');
   } catch (e) { fill('#inbox', [], e.message); }
 }
+async function sip() {
+  const r = await api('sip');
+  $('#sip-off').hidden = !!r.configured;
+  if (!r.configured) { $('#sip-info').textContent = ''; fill('#sip-eps', [], ''); return; }
+  const i = r.info;
+  $('#sip-info').textContent = `سرور SIP — تیل‌اسکیل ${i.ts_host}:${i.port_udp} (UDP) · عمومی ${i.pub_host || '—'}:${i.port_tls} (TLS) · RTP ${i.rtp}`;
+  fill('#sip-eps', r.endpoints.map((e) => el('div', { className: 'row' },
+    el('div', { className: 'm' }, el('div', { textContent: e.name + (e.name === i.gateway_user ? ' — دروازه سیم‌کارت' : e.base ? ' — پایه' : '') }), el('small', { textContent: e.state })),
+    el('span', { className: 'tag ' + (e.registered ? 'ok' : 'bad'), textContent: e.registered ? 'ثبت‌شده' : 'آفلاین' }),
+    e.base ? null : el('button', { className: 'd', textContent: 'حذف', on: run(async () => { if (confirm(`نقطهٔ «${e.name}» حذف شود؟`)) { await api('sip_remove', { name: e.name }); await sip(); } }) }))), 'نقطه‌ای تعریف نشده.');
+}
+$('#f-sip').addEventListener('submit', run(async () => {
+  await api('sip_add', { name: $('#sip-name').value.trim(), password: $('#sip-pass').value });
+  $('#sip-name').value = $('#sip-pass').value = ''; say('نقطه افزوده شد'); await sip();
+}));
 async function load() {
   await overview();
   show(true);
   for (const m of document.querySelectorAll('#app > main')) m.hidden = m.id !== 't-' + tab;
   for (const b of document.querySelectorAll('#tabs button')) { b.classList.toggle('on', b.dataset.t === tab); b.setAttribute('aria-current', b.dataset.t === tab); }
-  await ({ home: async () => {}, msgs: () => messages(), send: jobs, api: inbox, keys }[tab])();
+  await ({ home: async () => {}, msgs: () => messages(), send: jobs, api: inbox, sip, keys }[tab])();
 }
 $('#tabs').addEventListener('click', run(async (e) => { const t = e.target.dataset.t; if (t) { tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
 $('#refresh').addEventListener('click', run(load));

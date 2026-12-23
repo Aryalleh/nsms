@@ -289,7 +289,20 @@ def main():
         pass
     if admin_pw and len(admin_pw) < MIN_PW:
         raise SystemExit("ADMIN_PASSWORD is too short (use at least %d characters)" % MIN_PW)
-    admin = Admin(admin_pw, gateway, panel, _clean_body, pw_file) if admin_pw else None
+    sip = None
+    if os.environ.get("AMI_PASS"):
+        from nsms_sip import Ami, Sip
+        ami = Ami(os.environ.get("AMI_HOST", "127.0.0.1"), os.environ.get("AMI_PORT", "5038"),
+                  os.environ.get("AMI_USER", "nsms"), os.environ["AMI_PASS"])
+        sip = Sip(ami, {
+            "ts_host": os.environ.get("SIP_TS_HOST", ""),
+            "pub_host": os.environ.get("SIP_PUB_HOST", ""),
+            "port_udp": os.environ.get("SIP_PORT", "5060"),
+            "port_tls": os.environ.get("SIP_PORT_TLS", "5061"),
+            "rtp": os.environ.get("SIP_RTP", "10000-10100"),
+            "gateway_user": os.environ.get("GATEWAY_USER", "gateway"),
+        })
+    admin = Admin(admin_pw, gateway, panel, _clean_body, pw_file, sip) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
     ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin)).serve_forever()

@@ -16,7 +16,9 @@ import secrets
 import threading
 import time
 
-VERSION = "4.1"
+from nsms_sip import SipError
+
+VERSION = "4.2"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
@@ -27,9 +29,10 @@ log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, clean_body, pw_file=None):
+    def __init__(self, password, gateway, panel, clean_body, pw_file=None, sip=None):
         self.password, self.gw, self.panel, self.clean_body = password.encode(), gateway, panel, clean_body
         self.pw_file = pw_file   # فایل قابل‌نوشتن در پوشهٔ وضعیت سرویس؛ هنگام تغییر رمز بازنویسی می‌شود
+        self.sip = sip           # مدیریت دروازه SIP از راه AMI (nsms_sip.Sip) یا None اگر پیکربندی نشده
         self.started = time.time()
         self.lock = threading.Lock()
         self.sessions = {}      # sha256(token) -> expiry
@@ -223,6 +226,31 @@ class Admin:
             os.replace(tmp, self.pw_file)
         except OSError:
             raise ValueError("ذخیرهٔ رمز روی سرور ممکن نشد (دسترسی فایل)")
+
+    # ------------------------------------------------------------ SIP gateway
+
+    def op_sip(self, b):
+        if not self.sip:
+            return {"configured": False}
+        return {"configured": True, "endpoints": self.sip.endpoints(), "info": self.sip.info}
+
+    def op_sip_add(self, b):
+        if not self.sip:
+            raise ValueError("دروازه SIP روی این سرور پیکربندی نشده")
+        try:
+            self.sip.add_endpoint(str(b.get("name") or ""), str(b.get("password") or ""))
+        except SipError as e:
+            raise ValueError(str(e))
+        return {"ok": True}
+
+    def op_sip_remove(self, b):
+        if not self.sip:
+            raise ValueError("دروازه SIP روی این سرور پیکربندی نشده")
+        try:
+            self.sip.remove_endpoint(str(b.get("name") or ""))
+        except SipError as e:
+            raise ValueError(str(e))
+        return {"ok": True}
 
     def op_inbox(self, b):
         if not self.panel:
