@@ -20,7 +20,7 @@ ROOT=${NSMS_ROOT:-}                       # tests only: install under this direc
 APP=$ROOT/opt/nsms-inbox
 CONF=$ROOT/etc/nsms-inbox.env
 UNIT=$ROOT/etc/systemd/system/nsms-inbox.service
-FILES="nsms_inbox.py nsms_gateway.py nsms_admin.py admin.html qrcode.js"
+FILES="nsms_inbox.py nsms_gateway.py nsms_admin.py nsms_sip.py admin.html qrcode.js Vazirmatn-Regular.woff2 Vazirmatn-Bold.woff2"
 TMP=
 
 say() { printf '==> %s\n' "$*"; }

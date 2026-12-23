@@ -3,14 +3,20 @@
 // Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 package ir.nsms.app.sip;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -23,6 +29,12 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * کلاینت SIP کمینه روی UDP برای اتصال nsms به Asterisk (از راه تیل‌اسکیل): ثبت‌نام با Digest،
@@ -53,7 +65,10 @@ public final class SipClient {
         public Thread newThread(Runnable r) { Thread t = new Thread(r, "sip"); t.setDaemon(true); return t; }
     });
 
-    private DatagramSocket sock;
+    private final boolean tls;
+    private DatagramSocket sock;       // UDP
+    private volatile SSLSocket tsock;  // TLS
+    private int localPort;
     private InetAddress server;
     private String localIp = "";
     private boolean stopping;
@@ -64,9 +79,12 @@ public final class SipClient {
     private final Map<String, Req> reqs = new HashMap<>();
     private final Map<String, Call> calls = new HashMap<>();
     private Call cur;
+    /** شماره‌ای که تماس ورودی فعلی برای آن آمده (Request-URI)؛ پیش از onCall نوشته می‌شود */
+    public volatile String dialed = "";
 
-    public SipClient(String host, int port, String user, String pass, AudioFactory audio, Listener l) {
-        this.host = host; this.port = port <= 0 ? 5060 : port;
+    /** با tls، سیگنال با TLS (گواهی و نام سرور بررسی می‌شود) و صدا فقط با SRTP */
+    public SipClient(String host, int port, boolean tls, String user, String pass, AudioFactory audio, Listener l) {
+        this.host = host; this.tls = tls; this.port = port <= 0 ? (tls ? 5061 : 5060) : port;
         this.user = user; this.pass = pass; this.audio = audio; this.listener = l;
     }
 
@@ -75,6 +93,7 @@ public final class SipClient {
     public void start() {
         post(new Runnable() { @Override public void run() { register(); } });
         try {
+            if (tls) ex.scheduleWithFixedDelay(guard(new Runnable() { @Override public void run() { if (tsock != null) transmit("\r\n\r\n"); } }), 25, 25, TimeUnit.SECONDS);
             ex.scheduleWithFixedDelay(guard(new Runnable() { @Override public void run() { checkNetwork(); } }), 10, 10, TimeUnit.SECONDS);
         } catch (RejectedExecutionException ignored) { }
     }
@@ -88,7 +107,7 @@ public final class SipClient {
                 stopping = true;
                 if (cur != null) hangupNow();
                 if (regTimer != null) regTimer.cancel(false);
-                if (sock == null || !"registered".equals(regState)) { shutdown(); return; }
+                if ((sock == null && tsock == null) || !"registered".equals(regState)) { shutdown(); return; }
                 send(registerReq(0));
                 later(2500, new Runnable() { @Override public void run() { shutdown(); } });
             }
@@ -104,9 +123,13 @@ public final class SipClient {
     }
 
     /** قطع، لغو یا رد؛ بسته به حالت تماس */
-    public void hangup() {
-        post(new Runnable() { @Override public void run() { if (cur != null) hangupNow(); } });
+    public void hangup() { hangup(486); }
+
+    /** code فقط برای رد تماس ورودیِ پاسخ‌داده‌نشده است */
+    public void hangup(final int code) {
+        post(new Runnable() { @Override public void run() { if (cur != null) { rejectCode = code; hangupNow(); rejectCode = 486; } } });
     }
+    private int rejectCode = 486;
 
     public void setMuted(final boolean m) {
         post(new Runnable() {
@@ -134,6 +157,7 @@ public final class SipClient {
 
     private void shutdown() {
         if (sock != null) sock.close();
+        closeTls();
         setReg("off", "");
         ex.shutdownNow();
     }
@@ -152,11 +176,13 @@ public final class SipClient {
 
     private void bind() throws Exception {
         String ip = routeIp();
+        if (tls) { if (tsock == null || !ip.equals(localIp)) connectTls(ip); return; }
         if (sock != null && !sock.isClosed() && ip.equals(localIp)) return;
         if (sock != null) sock.close();
         localIp = ip;
         final DatagramSocket s = new DatagramSocket();
         sock = s;
+        localPort = s.getLocalPort();
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -181,6 +207,78 @@ public final class SipClient {
         t.start();
     }
 
+    private void closeTls() {
+        SSLSocket s = tsock; tsock = null;
+        if (s != null) try { s.close(); } catch (Exception ignored) { }
+    }
+
+    private void connectTls(String ip) throws Exception {
+        closeTls();
+        Socket raw = new Socket();
+        final SSLSocket s;
+        try {
+            raw.connect(new InetSocketAddress(server, port), 8000);
+            raw.setTcpNoDelay(true);
+            raw.setSoTimeout(8000);
+            s = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault()).createSocket(raw, host, port, true);
+            boolean checked = false;
+            try {
+                SSLParameters p = s.getSSLParameters();
+                p.setEndpointIdentificationAlgorithm("HTTPS");      // نام روی گواهی باید همین سرور باشد
+                s.setSSLParameters(p);
+                checked = true;
+            } catch (NoSuchMethodError e) { /* اندروید پیش از ۷ */ }
+            s.startHandshake();
+            if (!checked && !HttpsURLConnection.getDefaultHostnameVerifier().verify(host, s.getSession())) throw new SSLException("host name");
+            s.setSoTimeout(100000);     // سرور هر ۳۰ ثانیه OPTIONS می‌فرستد؛ سکوت طولانی یعنی اتصال مرده
+        } catch (Exception e) { raw.close(); throw e; }
+        localIp = ip;
+        localPort = s.getLocalPort();
+        tsock = s;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try { readTls(s); } catch (Exception ignored) { }
+                try { s.close(); } catch (Exception ignored) { }
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (tsock != s) return;
+                        tsock = null;
+                        if (stopping) { shutdown(); return; }
+                        setReg("connecting", "");
+                        if (regTimer != null) regTimer.cancel(false);
+                        registerIn(2);
+                    }
+                });
+            }
+        }, "sip-rx");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** جدا کردن پیام‌ها از جریان TCP بر اساس Content-Length */
+    private void readTls(final SSLSocket s) throws Exception {
+        InputStream in = new BufferedInputStream(s.getInputStream());
+        ByteArrayOutputStream head = new ByteArrayOutputStream();
+        int nl = 0;
+        for (int c; (c = in.read()) >= 0; ) {
+            if (head.size() == 0 && (c == '\r' || c == '\n')) continue;     // keep-alive
+            head.write(c);
+            if (head.size() > 65535) return;
+            if (c == '\n') nl++; else if (c != '\r') nl = 0;
+            if (nl < 2) continue;
+            nl = 0;
+            Matcher m = Pattern.compile("(?im)^(?:content-length|l)[ \t]*:[ \t]*(\\d{1,6})").matcher(new String(head.toByteArray(), UTF8));
+            byte[] body = new byte[m.find() ? Math.min(Integer.parseInt(m.group(1)), 65535) : 0];
+            for (int got = 0, n; got < body.length; got += n) if ((n = in.read(body, got, body.length - got)) < 0) return;
+            head.write(body, 0, body.length);
+            final String msg = new String(head.toByteArray(), UTF8);
+            head.reset();
+            post(new Runnable() { @Override public void run() { if (tsock == s) handle(new Msg(msg)); } });
+        }
+    }
+
     /** اگر نشانی گوشی عوض شد (وای‌فای/داده/تیل‌اسکیل) دوباره ثبت‌نام کن */
     private void checkNetwork() {
         if (stopping || cur != null || "auth".equals(regError)) return;
@@ -192,6 +290,7 @@ public final class SipClient {
     private void transmit(String m) {
         try {
             byte[] b = m.getBytes(UTF8);
+            if (tls) { SSLSocket s = tsock; if (s != null) { s.getOutputStream().write(b); s.getOutputStream().flush(); } return; }
             sock.send(new DatagramPacket(b, b.length, server, port));
         } catch (Exception ignored) { /* ارسال دوباره یا پایان مهلت رسیدگی می‌کند */ }
     }
@@ -210,7 +309,7 @@ public final class SipClient {
 
     private void send(Req r) {
         r.wire = r.method + " " + r.uri + " SIP/2.0\r\n"
-                + "Via: SIP/2.0/UDP " + localIp + ":" + sock.getLocalPort() + ";rport;branch=" + r.branch + "\r\n"
+                + "Via: SIP/2.0/" + (tls ? "TLS " : "UDP ") + localIp + ":" + localPort + ";rport;branch=" + r.branch + "\r\n"
                 + "Max-Forwards: 70\r\nFrom: " + r.from + "\r\nTo: " + r.to + "\r\nCall-ID: " + r.callId + "\r\n"
                 + "CSeq: " + r.cseq + " " + r.method + "\r\n" + r.extra + r.auth + "User-Agent: nsms\r\n"
                 + "Content-Length: " + r.body.getBytes(UTF8).length + "\r\n\r\n" + r.body;
@@ -229,7 +328,7 @@ public final class SipClient {
             public void run() {
                 if (reqs.get(r.key()) != r || r.provisional) return;
                 if (System.nanoTime() > r.deadline) { reqs.remove(r.key()); onTimeout(r); return; }
-                transmit(r.wire);
+                if (!tls) transmit(r.wire);     // TCP خودش دوباره می‌فرستد
                 r.delay = Math.min(r.delay * 2, 4000);
                 retry(r);
             }
@@ -303,7 +402,9 @@ public final class SipClient {
         if (regTimer != null) regTimer.cancel(false);
         for (Req q : new ArrayList<>(reqs.values())) if ("REGISTER".equals(q.method)) reqs.remove(q.key());
         if (!"registered".equals(regState)) setReg("connecting", "");
-        try { bind(); } catch (Exception e) { regFailed("network"); return; }
+        try { bind(); }
+        catch (SSLException e) { regFailed("cert"); return; }
+        catch (Exception e) { regFailed("network"); return; }
         send(registerReq(EXPIRES));
     }
 
@@ -342,6 +443,9 @@ public final class SipClient {
         Msg offer;
         DatagramSocket rtpSock;
         RtpSession rtp;
+        String profile = "RTP/AVP", cryptoTag = "1";
+        byte[] myKey, peerKey;
+        Srtp in, out;
     }
 
     private void callNow(String number) {
@@ -399,7 +503,7 @@ public final class SipClient {
 
     private void ackFailure(Msg m, String branch, String cseq, Call c) {
         String uri = c != null ? c.target : uriOf(m.get("to"), "sip:" + host);
-        transmit("ACK " + uri + " SIP/2.0\r\nVia: SIP/2.0/UDP " + localIp + ":" + sock.getLocalPort() + ";rport;branch=" + branch
+        transmit("ACK " + uri + " SIP/2.0\r\nVia: SIP/2.0/" + (tls ? "TLS " : "UDP ") + localIp + ":" + localPort + ";rport;branch=" + branch
                 + "\r\nMax-Forwards: 70\r\nFrom: " + m.get("from") + "\r\nTo: " + m.get("to") + "\r\nCall-ID: " + m.get("call-id")
                 + "\r\nCSeq: " + cseq + " ACK\r\nContent-Length: 0\r\n\r\n");
     }
@@ -417,6 +521,7 @@ public final class SipClient {
         c.state = "active";
         c.rtp = new RtpSession(c.rtpSock, audio.create());
         c.rtp.setRemote(c.ip, c.port, c.payload);
+        c.rtp.setCrypto(c.in, c.out);
         c.rtp.setMuted(c.muted);
         c.rtp.start();
         listener.onCall("active", c.number, c.incoming, "");
@@ -448,7 +553,7 @@ public final class SipClient {
         Call c = cur;
         if ("active".equals(c.state)) send(dialogReq(c, "BYE"));
         else if (c.incoming) {
-            c.lastResponse = response(c.offer, 486, "Busy Here", c.local, "", "");
+            c.lastResponse = response(c.offer, rejectCode, rejectCode == 486 ? "Busy Here" : rejectCode == 480 ? "Temporarily Unavailable" : "Service Unavailable", c.local, "", "");
             transmit(c.lastResponse);
             repeatFinal(c, false, 500, 0);
         } else {
@@ -502,6 +607,7 @@ public final class SipClient {
             if (c != cur || !"active".equals(c.state)) { transmit(response(m, 481, "Call Does Not Exist", null, "", "")); return; }
             if (!m.body.isEmpty() && !parseSdp(c, m.body)) { transmit(response(m, 488, "Not Acceptable Here", null, "", "")); return; }
             c.rtp.setRemote(c.ip, c.port, c.payload);
+            c.rtp.setCrypto(c.in, c.out);
             c.offer = m;
             c.lastResponse = response(m, 200, "OK", null, contact() + "Content-Type: application/sdp\r\n", sdp(c, String.valueOf(c.payload)));
             transmit(c.lastResponse);
@@ -521,6 +627,8 @@ public final class SipClient {
         c.target = uriOf(m.get("contact"), uriOf(c.remote, "sip:" + host));
         Matcher n = Pattern.compile("sips?:([^@>;]+)@").matcher(c.remote);
         c.number = n.find() ? n.group(1).replace("%23", "#").replace("%2B", "+") : "";
+        Matcher d = Pattern.compile("^sips?:([^@>;]+)@").matcher(m.uri);
+        dialed = d.find() ? d.group(1).replace("%2B", "+").replace("%2b", "+") : "";
         cur = c;
         calls.put(c.id, c);
         c.lastResponse = response(m, 180, "Ringing", c.local, contact(), "");
@@ -542,20 +650,69 @@ public final class SipClient {
     // ---------------------------------------------------------------- SDP
 
     private String sdp(Call c, String formats) {
+        if (tls && c.peerKey == null) c.profile = "RTP/SAVP";       // پیشنهاد ما
+        if (tls) newKey(c);
         long id = System.currentTimeMillis() / 1000;
         StringBuilder b = new StringBuilder("v=0\r\no=- " + id + " " + id + " IN IP4 " + localIp + "\r\ns=nsms\r\nc=IN IP4 " + localIp
-                + "\r\nt=0 0\r\nm=audio " + c.rtpSock.getLocalPort() + " RTP/AVP " + formats + "\r\n");
+                + "\r\nt=0 0\r\nm=audio " + c.rtpSock.getLocalPort() + " " + c.profile + " " + formats + "\r\n");
+        if (tls) b.append("a=crypto:").append(c.cryptoTag).append(" " + Srtp.SUITE + " inline:").append(b64(c.myKey)).append("\r\n");
         for (String f : formats.split(" ")) b.append("0".equals(f) ? "a=rtpmap:0 PCMU/8000\r\n" : "a=rtpmap:8 PCMA/8000\r\n");
         return b.append("a=ptime:20\r\na=sendrecv\r\n").toString();
     }
 
-    private static boolean parseSdp(Call c, String s) {
-        Matcher m = Pattern.compile("(?m)^m=audio (\\d+) RTP/AVP ([\\d ]+)").matcher(s);
+    private void newKey(Call c) {
+        if (c.myKey != null) return;
+        c.myKey = new byte[Srtp.KEY];
+        rnd.nextBytes(c.myKey);
+        try { c.out = new Srtp(c.myKey); } catch (Exception e) { throw new IllegalStateException(e); }
+    }
+
+    /** کلید طرف مقابل؛ با TLS نبودن آن یعنی تماس برقرار نشود، نه اینکه بی‌رمز شود */
+    private boolean parseCrypto(Call c, String s) {
+        Matcher k = Pattern.compile("(?m)^a=crypto:(\\d{1,9}) " + Srtp.SUITE + " inline:([A-Za-z0-9+/]{40})(\\S*)").matcher(s);
+        while (k.find()) {
+            if (k.group(3).contains(":")) continue;                 // MKI پشتیبانی نمی‌شود
+            byte[] key = unb64(k.group(2));
+            c.cryptoTag = k.group(1);
+            if (Arrays.equals(key, c.peerKey)) return true;         // re-INVITE با همان کلید: شمارنده‌ها بمانند
+            try { c.in = new Srtp(key); } catch (Exception e) { return false; }
+            c.peerKey = key;
+            return true;
+        }
+        return false;
+    }
+
+    private static final String B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    // java.util.Base64 در اندروید پیش از ۸ نیست و این کلاس به اندروید وابسته نیست؛ طول‌ها همیشه مضرب ۳ و ۴ اند
+    private static String b64(byte[] d) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < d.length; i += 3) {
+            int v = (d[i] & 0xFF) << 16 | (d[i + 1] & 0xFF) << 8 | (d[i + 2] & 0xFF);
+            for (int k = 18; k >= 0; k -= 6) b.append(B64.charAt(v >> k & 63));
+        }
+        return b.toString();
+    }
+
+    private static byte[] unb64(String s) {
+        byte[] d = new byte[s.length() / 4 * 3];
+        for (int i = 0, o = 0; i < s.length(); i += 4) {
+            int v = 0;
+            for (int k = 0; k < 4; k++) v = v << 6 | B64.indexOf(s.charAt(i + k));
+            d[o++] = (byte) (v >> 16); d[o++] = (byte) (v >> 8); d[o++] = (byte) v;
+        }
+        return d;
+    }
+
+    private boolean parseSdp(Call c, String s) {
+        Matcher m = Pattern.compile("(?m)^m=audio (\\d+) (RTP/S?AVP) ([\\d ]+)").matcher(s);
         if (!m.find()) return false;
+        if (tls ? !parseCrypto(c, s) : !"RTP/AVP".equals(m.group(2))) return false;
+        c.profile = m.group(2);
         // نشانی بخش صدا بر نشانی کل نشست مقدم است
         Matcher ip = Pattern.compile("(?m)^c=IN IP4 ([0-9.]+)").matcher(s);
         if (!ip.find(m.end()) && !ip.find(0)) return false;
-        for (String f : m.group(2).trim().split(" +")) {
+        for (String f : m.group(3).trim().split(" +")) {
             if (!"0".equals(f) && !"8".equals(f)) continue;
             try { c.ip = InetAddress.getByName(ip.group(1)); } catch (Exception e) { return false; }
             c.port = Integer.parseInt(m.group(1));
@@ -569,7 +726,7 @@ public final class SipClient {
 
     private static final String ALLOW = "Allow: INVITE, ACK, CANCEL, BYE, OPTIONS\r\n";
 
-    private String contact() { return "Contact: <sip:" + user + "@" + localIp + ":" + sock.getLocalPort() + ">\r\n"; }
+    private String contact() { return "Contact: <sip:" + user + "@" + localIp + ":" + localPort + (tls ? ";transport=tls" : "") + ">\r\n"; }
 
     private String authFor(Req r, Msg m) {
         String hdr = m.challenge();
@@ -618,7 +775,7 @@ public final class SipClient {
         private static final String[][] COMPACT = {{"v", "via"}, {"f", "from"}, {"t", "to"}, {"i", "call-id"}, {"m", "contact"}, {"l", "content-length"}, {"c", "content-type"}};
         final Map<String, List<String>> h = new HashMap<>();
         final String body;
-        String method = "";
+        String method = "", uri = "";
         int code;
 
         Msg(String raw) {
@@ -626,7 +783,7 @@ public final class SipClient {
             body = e < 0 ? "" : raw.substring(e + 4);
             String[] ls = (e < 0 ? raw : raw.substring(0, e)).split("\r\n(?![ \t])");
             String[] first = ls[0].split(" ");
-            if (ls[0].startsWith("SIP/2.0 ")) code = Integer.parseInt(first[1]); else method = first[0];
+            if (ls[0].startsWith("SIP/2.0 ")) code = Integer.parseInt(first[1]); else { method = first[0]; if (first.length > 1) uri = first[1]; }
             for (int i = 1; i < ls.length; i++) {
                 int c = ls[i].indexOf(':');
                 if (c < 0) continue;

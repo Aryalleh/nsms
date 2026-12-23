@@ -532,6 +532,7 @@ function renderPairQr() {
 
 // یک اسکن، تنظیم کامل: کد اتصال مستقیم و/یا آدرس و کلید سرور
 function applyPairPayload(text) {
+  if (typeof text === 'string' && text.indexOf('nsms://s?') === 0) return applySipPayload(text);
   if (typeof text !== 'string' || text.indexOf('nsms://p?') !== 0) return false;
   let p;
   try { p = new URLSearchParams(text.slice(9)); } catch (e) { return false; }
@@ -832,8 +833,39 @@ async function sendCallCtl(action) {
 
 // ---------------------------------------------------------------- SIP
 let sip = { reg: 'off', call: {} };
-const SIP_ERR = { auth: 'نام کاربری یا رمز اشتباه است', timeout: 'سرور پاسخ نداد؛ تیل‌اسکیل روشن است؟', network: 'اینترنت یا تیل‌اسکیل وصل نیست', service: 'اندروید اجازهٔ اجرا در پس‌زمینه نداد' };
-const SIP_END = { 404: 'این شماره در دسترس نیست', 486: 'طرف مقابل مشغول است یا تماس را رد کرد', 603: 'تماس رد شد', 480: 'پاسخ نداد', 408: 'پاسخ نداد', timeout: 'سرور پاسخ نداد', offline: 'خط SIP وصل نیست' };
+// QR پنل مدیریت: حساب SIP، و با g=1 این گوشی خروجی سیم‌کارت می‌شود
+function applySipPayload(text) {
+  let p;
+  try { p = new URLSearchParams(text.slice(9)); } catch (e) { return false; }
+  const host = p.get('h') || '', user = p.get('u') || '', pass = p.get('w') || '', port = Number(p.get('p')) || 5060;
+  if (!native || !native.sipConfig || !/^[A-Za-z0-9.-]{1,100}$/.test(host) || !/^[a-z0-9_-]{2,30}$/.test(user) || !pass || port > 65535) return false;
+  const tls = p.get('t') === 'tls';
+  (async () => {
+    await callNative('requestMic'); await askNotifPerm();
+    window.__nsms.sip(await callNative('sipConfig', JSON.stringify({ enabled: true, host, port, tls, user, pass, gateway: p.get('g') === '1' })));
+    go('sip');
+    if (native.askBattery) native.askBattery();
+  })();
+  return true;
+}
+function renderGw() {
+  $('#gw-on').checked = !!sip.gateway;
+  $('#gw-box').hidden = !sip.gateway;
+  const cur = sims.some((s) => s.subId === sip.gwSub) ? sip.gwSub : -1;
+  $('#gw-sims').innerHTML = [{ subId: -1 }, ...sims].map((s) => `<button class="chip ${s.subId === cur ? 'is-on' : ''}" data-sub="${s.subId}" type="button">${s.subId < 0 ? 'پیش‌فرض گوشی' : `سیم ${toFaDigits(s.slot + 1)}${s.carrier ? ' ' + esc(s.carrier) : ''}`}</button>`).join('');
+  const st = { work: 'در حال راه‌اندازی…', code: 'کد ۶ رقمی را در اعلان nsms وارد کنید.', badcode: 'کد درست نبود؛ کد تازه بگیرید.', nodialog: 'صفحهٔ «جفت کردن با کد» پیدا نشد؛ آن را باز نگه دارید.', nowifi: 'اشکال‌زدایی بی‌سیم پیدا نشد؛ وای‌فای و خود آن را روشن کنید.', unpaired: 'گوشی این اپ را نمی‌شناسد؛ یک بار دیگر راه‌اندازی کنید.', error: 'راه‌اندازی انجام نشد؛ دوباره امتحان کنید.' }[sip.adbStatus];
+  $('#gw-help').textContent = sip.helper ? 'کمک‌کننده صدا روشن است؛ پل آماده است.' + (sip.adb && !sip.adbPaired ? ' برای اینکه بعد از خاموش شدن گوشی هم خودش روشن شود، یک بار «راه‌اندازی بدون رایانه» را بزنید.' : '')
+    : st || (sip.adb ? 'کمک‌کننده صدا روشن نیست، پس تماس رد می‌شود. یک بار راه‌اندازی کنید: وای‌فای وصل باشد، «اشکال‌زدایی بی‌سیم» را روشن کنید، «جفت کردن با کد» را بزنید و کد را در اعلان nsms بنویسید.' : 'این گوشی اندروید ۱۲ یا بالاتر ندارد؛ کمک‌کننده را با رایانه و tools/bridge.sh روشن کنید.');
+  const rp = sip.bridgeReport || '', m = rp.match(/^down=(\d+) up=(\d+) mute=(\w+)/);
+  $('#gw-report').hidden = !rp;
+  $('#gw-report').textContent = 'آخرین تماس از سیم: ' + (m ? `صدای مخاطب ${m[1] > 50 ? 'رسید' : 'نرسید'}، صدای کاربر ${m[2] > 50 ? 'رسید' : 'نرسید'}، میکروفون گوشی ${m[3] === 'true' ? 'بسته بود' : 'بسته نشد'}` : 'صدا برقرار نشد: ' + rp.replace('err=', ''));
+  $('#gw-setup').hidden = !sip.adb || (sip.helper && sip.adbPaired);
+}
+async function saveGw(o) {
+  window.__nsms.sip(await callNative('sipConfig', JSON.stringify({ enabled: !!sip.enabled, host: sip.host, port: sip.port, tls: !!sip.tls, user: sip.user, pass: '', ...o })));
+}
+const SIP_ERR = { auth: 'نام کاربری یا رمز اشتباه است', timeout: 'سرور پاسخ نداد', network: 'اتصال به سرور برقرار نشد؛ اینترنت، نشانی و پورت را ببینید', cert: 'گواهی سرور پذیرفته نشد؛ نام دامنه را وارد کنید، نه IP', service: 'اندروید اجازهٔ اجرا در پس‌زمینه نداد' };
+const SIP_END = { 403: 'این کاربر اجازه تماس بیرونی ندارد', 502: 'گوشی خروجی وصل نیست', 503: 'گوشی خروجی نتوانست تماس بگیرد', 404: 'این شماره در دسترس نیست', 486: 'طرف مقابل مشغول است یا تماس را رد کرد', 603: 'تماس رد شد', 480: 'پاسخ نداد', 408: 'پاسخ نداد', timeout: 'سرور پاسخ نداد', offline: 'خط SIP وصل نیست' };
 function sipStatus() {
   if (!sip.enabled) return 'خاموش';
   if (!sip.host || !sip.user || !sip.hasPass) return 'آدرس، نام کاربری و رمز را وارد کنید';
@@ -844,8 +876,9 @@ function sipStatus() {
 window.__nsms.sip = (info) => {
   const old = sip;
   sip = info;
+  renderGw();
   const c = sip.call || {};
-  if (c.active && (!call || call.sip)) {
+  if (c.active && !c.bridge && (!call || call.sip)) {
     if (!call) call = { sip: true, line: 'sip', name: displayName(c.number) };
     call.state = c;
     renderCall();
@@ -856,36 +889,71 @@ window.__nsms.sip = (info) => {
     snack(SIP_END[c.end] || `تماس برقرار نشد (${toFaDigits(c.end)})`);
   }
   if (old.reg !== sip.reg && topScreen() === 'dial') renderDialLines();
-  if (old.reg !== sip.reg) renderListStatus();
+  if (old.reg !== sip.reg) { renderListStatus(); loadDir(); }
   $$('.sip-status').forEach((x) => { x.textContent = sipStatus(); });
   const pill = $('#sip-pill'), cls = !sip.enabled ? 'off' : sip.reg === 'registered' ? 'on' : sip.reg === 'error' ? 'bad' : 'wait';
   pill.className = 'pill pill--' + cls;
   pill.textContent = { off: 'خاموش', on: 'وصل', bad: 'خطا', wait: 'در حال اتصال' }[cls];
 };
 async function loadSip() { if (native && native.sipInfo) window.__nsms.sip(await callNative('sipInfo')); }
+const SIP_DEF = [['100.91.61.81', 5060], ['eu-1.mfadem.ir', 5061]];
+let sipTls = true;
+function renderSipTr() {
+  $$('#sip-tr [data-tls]').forEach((b) => b.classList.toggle('is-on', (b.dataset.tls === '1') === sipTls));
+  $('#sip-tr-help').textContent = sipTls ? 'از هر اینترنتی کار می‌کند و تماس رمزنگاری می‌شود.' : 'تیل‌اسکیل باید روی این گوشی روشن باشد.';
+}
 async function openSipSettings() {
   if (!native || !native.sipInfo) return;
   await loadSip();
   $('#sip-on').checked = !!sip.enabled;
-  $('#sip-host').value = sip.host || '100.91.61.81';
-  $('#sip-port').value = sip.port || 5060;
+  sipTls = sip.host ? !!sip.tls : true;
+  $('#sip-host').value = sip.host || SIP_DEF[sipTls ? 1 : 0][0];
+  $('#sip-port').value = sip.host && sip.port ? sip.port : SIP_DEF[sipTls ? 1 : 0][1];
+  renderSipTr();
   $('#sip-user').value = sip.user || '';
   $('#sip-pass').value = '';
   $('#sip-pass').placeholder = sip.hasPass ? 'ذخیره شده؛ برای تغییر بنویسید' : '';
 }
 async function saveSip() {
-  const on = $('#sip-on').checked, port = Number(toEnDigits($('#sip-port').value)) || 5060;
+  const on = $('#sip-on').checked, port = Number(toEnDigits($('#sip-port').value)) || (sipTls ? 5061 : 5060);
   if (port > 65535) { snack('پورت معتبر نیست'); return; }
   if (on) { await callNative('requestMic'); await askNotifPerm(); }
-  window.__nsms.sip(await callNative('sipConfig', JSON.stringify({ enabled: on, port,
+  window.__nsms.sip(await callNative('sipConfig', JSON.stringify({ enabled: on, port, tls: sipTls,
     host: $('#sip-host').value.trim(), user: $('#sip-user').value.trim(), pass: $('#sip-pass').value })));
   if (sip.hasPass) { $('#sip-pass').value = ''; $('#sip-pass').placeholder = 'ذخیره شده؛ برای تغییر بنویسید'; }
   if (on && native.askBattery) native.askBattery();
 }
 $('#sip-save').addEventListener('click', saveSip);
+$('#sip-tr').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tls]'); if (!b) return;
+  const was = SIP_DEF[sipTls ? 1 : 0]; sipTls = b.dataset.tls === '1';
+  const now = SIP_DEF[sipTls ? 1 : 0], h = $('#sip-host'), p = $('#sip-port');
+  // نشانی دلخواه کاربر دست نمی‌خورد
+  if (!h.value.trim() || h.value.trim() === was[0]) h.value = now[0];
+  if (!p.value || Number(toEnDigits(p.value)) === was[1]) p.value = now[1];
+  renderSipTr();
+});
+$('#gw-setup').addEventListener('click', async () => { await askNotifPerm(); native.bridgeSetup(); });
+$('#gw-on').addEventListener('change', () => saveGw({ gateway: $('#gw-on').checked }));
+$('#gw-sims').addEventListener('click', (e) => { const b = e.target.closest('[data-sub]'); if (b) saveGw({ gwSub: Number(b.dataset.sub) }); });
 $('#sip-on').addEventListener('change', saveSip);
 
 // ---- شماره‌گیر ----
+let sipDir = [], sipDirAt = 0;
+const sipName = (n) => { const c = n && sipDir.find((x) => x.ext === n || x.name === n); return c ? c.label || c.name : ''; };
+async function loadDir() {
+  if (!native || !native.sipContacts || sip.reg !== 'registered' || Date.now() - sipDirAt < 10000) return;
+  sipDirAt = Date.now();
+  const r = await callNative('sipContacts');
+  sipDir = Array.isArray(r) ? r : [];
+  renderDir(); renderCall();
+}
+function renderDir() {
+  const l = sip.reg === 'registered' ? sipDir.filter((c) => !c.me) : [];
+  $('#dial-dir').hidden = !l.length;
+  $('#dial-dir').innerHTML = l.map((c) => `<button type="button" class="dc ${c.online ? 'is-on' : ''}" data-ext="${esc(c.ext)}"><i></i><b>${esc(c.label || c.name)}</b><small>${toFaDigits(c.ext)}</small></button>`).join('');
+}
+$('#dial-dir').addEventListener('click', (e) => { const b = e.target.closest('[data-ext]'); if (b) startCall(b.dataset.ext, 'sip'); });
 let dialBuf = '';
 let dialLine = '';
 function dialMatch() {
@@ -897,7 +965,7 @@ function dialMatch() {
 function renderDial() {
   $('#dial-num').textContent = dialBuf ? fmtPhone(dialBuf) : '';
   const m = dialBuf && dialMatch();
-  $('#dial-who').textContent = m ? `${state.names[m]} · ${fmtPhone(m)}` : '';
+  $('#dial-who').textContent = sipName(dialBuf) || (m ? `${state.names[m]} · ${fmtPhone(m)}` : '');
   $('#dial-who').dataset.k = m || '';
   $('#dial-call').disabled = !isDialable(dialBuf);
 }
@@ -908,7 +976,7 @@ function renderDialLines() {
   $('#dial-noline').hidden = lines.length > 0;
   $('#dial-pad-wrap').hidden = lines.length === 0;
 }
-function openDial() { dialBuf = ''; renderDial(); renderDialLines(); }
+function openDial() { dialBuf = ''; renderDial(); renderDialLines(); renderDir(); loadDir(); }
 const CALL_STATE = { dialing: 'در حال تماس…', ringing: 'زنگ می‌خورد…', active: 'در حال مکالمه', held: 'در انتظار', ended: 'پایان یافت' };
 let callSig = '', callBars = false;
 function callTime() {
@@ -933,7 +1001,7 @@ function renderCall() {
   const sig = JSON.stringify([call.name, call.min, s]);
   if (sig === callSig) return;   // فقط وقتی چیزی عوض شد دوباره بساز تا دکمه زیر انگشت ناپدید نشود
   callSig = sig;
-  const num = s.number || '', key = keyOf(num), name = state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num);
+  const num = s.number || '', key = keyOf(num), name = sipName(num) || state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num);
   const status = call.since ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
   const hang = `<button class="cbtn cbtn--end" data-a="hangup" type="button" aria-label="قطع">${ICON.phone}</button>`;
   el.className = call.min ? 'call call--min' : 'call';

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ir.nsms.app"
-    android:versionCode="16"
-    android:versionName="4.8">
+    android:versionCode="20"
+    android:versionName="4.12">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -78,6 +79,13 @@
                 <data android:scheme="tel" />
             </intent-filter>
         </activity-alias>
+        <receiver
+            android:name=".SelfAdb"
+            android:exported="false" />
+        <receiver
+            android:name=".BridgeReceiver"
+            android:permission="android.permission.DUMP"
+            android:exported="true" />
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

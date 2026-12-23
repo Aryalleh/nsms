@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Aryalleh (https://github.com/Aryalleh)
+// Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
+package ir.nsms.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+
+import ir.nsms.app.sip.AudioIo;
+
+/** یک تماس SIP → سیم‌کارت: شماره را می‌گیرد، پاسخ طرف مقابل را تشخیص می‌دهد و صدا را از ShellBridge رد می‌کند. */
+final class SimBridge {
+    interface Callback {
+        /** طرف مقابل جواب داد */
+        void answered();
+        /** تماس سیم‌کارت برقرار نشد یا تمام شد؛ code کد پاسخ SIP پیش از جواب است */
+        void ended(int code);
+    }
+
+    /** آیا کمک‌کننده در حال اجراست؛ با check تازه می‌شود */
+    static volatile boolean helper;
+    private static final Object BUSY = new Object();
+    private final Context ctx;
+    private final String number;
+    private final int sub;
+    private final Callback cb;
+    private volatile boolean canceled;
+
+    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; }
+
+    static void check(final Context c) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok;
+                try { state(c); ok = true; } catch (Exception e) { ok = false; }
+                boolean was = helper;
+                helper = ok;
+                if (ok != was) SipService.notifyUi();
+            }
+        }, "bridge-check").start();
+    }
+
+    /** گزارش صدای آخرین تماس، در تنظیمات می‌ماند تا در صفحه SIP دیده شود */
+    private static void saveReport(Context c) {
+        try { SipService.prefs(c).edit().putString("bridgeReport", ask(c, "report")).apply(); SipService.notifyUi(); } catch (IOException ignored) { }
+    }
+
+    static boolean alive(Context c) { try { state(c); return true; } catch (IOException e) { return false; } }
+
+    private static Socket open(Context c, String cmd) throws IOException {
+        SharedPreferences p = SipService.prefs(c);
+        int port = p.getInt("bridgePort", 0);
+        if (port == 0) throw new IOException("no helper");
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 1500);
+            s.setSoTimeout(5000);
+            s.setTcpNoDelay(true);
+            s.getOutputStream().write((p.getString("bridgeToken", "") + "\n" + cmd + "\n").getBytes("US-ASCII"));
+            return s;
+        } catch (IOException e) { s.close(); throw e; }
+    }
+
+    private static String line(InputStream in) throws IOException {
+        StringBuilder b = new StringBuilder();
+        for (int ch; (ch = in.read()) >= 0; ) { if (ch == '\n') return b.toString(); if (b.append((char) ch).length() > 100) break; }
+        throw new IOException("helper closed");
+    }
+
+    private static String ask(Context c, String cmd) throws IOException {
+        Socket s = open(c, cmd);
+        try { return line(s.getInputStream()); } finally { s.close(); }
+    }
+
+    private static int state(Context c) throws IOException {
+        try { return Integer.parseInt(ask(c, "state")); } catch (NumberFormatException e) { throw new IOException("bad state"); }
+    }
+
+    void start() {
+        new Thread(new Runnable() {
+            @Override
+            public void run() { synchronized (BUSY) { SimBridge.this.run(); } }
+        }, "sim-bridge").start();
+    }
+
+    /** سمت SIP قطع شد: تماس سیم‌کارت هم قطع شود */
+    void cancel() { canceled = true; }
+
+    private void run() {
+        int code = 480;
+        boolean dialed = false, seen = false, answered = false;
+        try {
+            if (canceled) return;
+            if (state(ctx) != 0) { code = 486; return; }        // تماس خود صاحب گوشی را دست نزن
+            if (canceled) return;
+            if (Telephony.placeCall(ctx, sub, number) != 0) { code = 503; return; }
+            dialed = true;
+            long t0 = System.nanoTime();
+            int errors = 0;
+            while (!canceled) {
+                Thread.sleep(answered ? 700 : 350);
+                int st;
+                try { st = state(ctx); errors = 0; } catch (IOException e) { if (++errors > 3) { code = 503; return; } continue; }
+                long sec = (System.nanoTime() - t0) / 1000000000L;
+                if (st != 0) seen = true;
+                if (st == 1 && !answered) { answered = true; cb.answered(); }
+                if (st == 0 && seen) { dialed = false; return; }
+                if (!seen && sec > 15) { code = 503; return; }
+                if (!answered && sec > 85) return;
+            }
+        } catch (IOException e) { code = 503; helper = false; SipService.notifyUi();
+        } catch (InterruptedException ignored) {
+        } finally {
+            if (dialed) hangup();
+            cb.ended(code);
+            if (answered) {
+                try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
+                saveReport(ctx);
+            }
+        }
+    }
+
+    /** شاید تماس هنوز در راه باشد؛ تا چند ثانیه صبر و قطع می‌کند تا تماسی باز نماند */
+    private void hangup() {
+        boolean seen = false;
+        for (int i = 0; i < 16; i++) {
+            try {
+                int st = state(ctx);
+                if (st != 0) { seen = true; ask(ctx, "hangup"); }
+                else if (seen) return;
+            } catch (IOException e) { Telephony.control(ctx, "hangup"); }
+            try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+        }
+    }
+
+    /** صدای تماس سیم‌کارت برای RtpSession */
+    static final class Audio implements AudioIo {
+        private final Context c;
+        private volatile Socket s;
+        private InputStream in;
+        private OutputStream out;
+        private final byte[] rb = new byte[4096];
+
+        Audio(Context c) { this.c = c; }
+
+        @Override
+        public void open() throws Exception {
+            Socket k = SimBridge.open(c, "audio");
+            in = k.getInputStream();
+            String r = line(in);
+            if (!"ok".equals(r)) { k.close(); throw new IOException(r); }
+            k.setSoTimeout(1000);
+            k.setSendBufferSize(4096);
+            out = k.getOutputStream();
+            s = k;
+        }
+
+        @Override
+        public int read(short[] pcm, int off, int len) {
+            if (s == null) return -1;
+            int want = Math.min(len * 2, rb.length), got = 0;
+            try {
+                while (got < want) { int n = in.read(rb, got, want - got); if (n < 0) { close(); return -1; } got += n; }
+            } catch (IOException e) { close(); return -1; }
+            for (int i = 0; i < want / 2; i++) pcm[off + i] = (short) ((rb[2 * i] & 0xFF) | (rb[2 * i + 1] << 8));
+            return want / 2;
+        }
+
+        @Override
+        public void write(short[] pcm, int len) {
+            if (s == null) return;
+            byte[] b = new byte[len * 2];
+            for (int i = 0; i < len; i++) { b[2 * i] = (byte) pcm[i]; b[2 * i + 1] = (byte) (pcm[i] >> 8); }
+            try { out.write(b); } catch (IOException e) { close(); }
+        }
+
+        @Override
+        public void close() {
+            Socket k = s; s = null;
+            if (k != null) try { k.close(); } catch (IOException ignored) { }
+        }
+    }
+}

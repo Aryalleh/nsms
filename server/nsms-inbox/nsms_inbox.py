@@ -217,12 +217,16 @@ def make_handler(panel, app_key, gateway, admin=None):
                 return self._send(200, {"ok": True, "token_expires": panel.token_exp() if panel else None})
             if admin and self._path() == "/admin":
                 return admin.page(self)
+            if admin and self._path() in admin.fonts:
+                return admin.font(self, self._path())
             self._send(404, {"status": 404, "message": "not found"})
 
         def do_POST(self):
             path = self._path()
             if admin and path.startswith("/admin/api/"):
                 return admin.api(self, path[len("/admin/api/"):])
+            if path == "/sip/contacts" and admin and admin.sip:
+                return self._contacts()
             if path != "/inbox" and not path.startswith("/gw/"):
                 return self._send(404, {"status": 404, "message": "not found"})
             auth = self.headers.get("authorization", "")
@@ -248,6 +252,24 @@ def make_handler(panel, app_key, gateway, admin=None):
                 log.exception("inbox failed")
                 return self._send(502, {"status": 502, "message": "panel unreachable"})
             self._send(200, raw=raw)
+
+        def _contacts(self):
+            """فهرست داخلی‌ها برای اپ؛ ورود با همان حساب SIP"""
+            try:
+                n = int(self.headers.get("content-length") or 0)
+                if n < 0 or n > 2000:
+                    raise ValueError("body too large")
+                b = json.loads(self.rfile.read(n) or b"{}")
+                ip = (self.headers.get("x-forwarded-for") or self.client_address[0]).split(",")[-1].strip()
+                r = admin.sip.directory(b.get("user"), b.get("pass"), ip)
+            except (ValueError, TypeError, AttributeError) as e:
+                return self._send(400, {"status": 400, "message": "bad request: %s" % e})
+            except Exception:
+                log.exception("sip contacts failed")
+                return self._send(502, {"status": 502, "message": "SIP server unreachable"})
+            if r is None:
+                return self._send(401, {"status": 401, "message": "invalid SIP login"})
+            self._send(200, {"contacts": r})
 
         def _gateway(self, op):
             try:
@@ -301,7 +323,7 @@ def main():
             "port_tls": os.environ.get("SIP_PORT_TLS", "5061"),
             "rtp": os.environ.get("SIP_RTP", "10000-10100"),
             "gateway_user": os.environ.get("GATEWAY_USER", "gateway"),
-        })
+        }, gateway.rows)
     admin = Admin(admin_pw, gateway, panel, _clean_body, pw_file, sip) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)

@@ -19,12 +19,15 @@ public final class RtpSession {
     private volatile boolean running;
     private volatile boolean muted;
     private Thread tx, rx;
+    private volatile Srtp in, out;     // null = RTP ساده
 
     public RtpSession(DatagramSocket sock, AudioIo audio) { this.sock = sock; this.audio = audio; }
 
     public void setRemote(InetAddress addr, int port, int payload) {
         this.remote = addr; this.remotePort = port; this.payload = payload;
     }
+
+    void setCrypto(Srtp in, Srtp out) { this.in = in; this.out = out; }
 
     public void setMuted(boolean m) { muted = m; }
 
@@ -55,7 +58,7 @@ public final class RtpSession {
         Random rnd = new Random();
         int seq = rnd.nextInt(0x8000), ts = rnd.nextInt(), ssrc = rnd.nextInt();
         short[] pcm = new short[FRAME];
-        byte[] enc = new byte[FRAME], pkt = new byte[12 + FRAME];
+        byte[] enc = new byte[FRAME], pkt = new byte[12 + FRAME + Srtp.TAG];
         while (running) {
             int got = 0;
             while (got < FRAME && running) {
@@ -77,7 +80,8 @@ public final class RtpSession {
             pkt[4] = (byte) (ts >> 24); pkt[5] = (byte) (ts >> 16); pkt[6] = (byte) (ts >> 8); pkt[7] = (byte) ts;
             pkt[8] = (byte) (ssrc >> 24); pkt[9] = (byte) (ssrc >> 16); pkt[10] = (byte) (ssrc >> 8); pkt[11] = (byte) ssrc;
             System.arraycopy(enc, 0, pkt, 12, FRAME);
-            try { sock.send(new DatagramPacket(pkt, pkt.length, remote, remotePort)); } catch (Exception ignored) { }
+            Srtp o = out;
+            try { sock.send(new DatagramPacket(pkt, o == null ? 12 + FRAME : o.protect(pkt, 12 + FRAME), remote, remotePort)); } catch (Exception ignored) { }
             seq = (seq + 1) & 0xFFFF;
             ts += FRAME;
         }
@@ -92,6 +96,11 @@ public final class RtpSession {
             if (!p.getAddress().equals(remote)) continue;
             int len = p.getLength();
             if (len < 12 || (buf[0] & 0xC0) != 0x80) continue;
+            Srtp d = in;
+            if (d != null) {
+                try { len = d.unprotect(buf, len); } catch (Exception e) { continue; }
+                if (len < 12) continue;
+            }
             int off = 12 + 4 * (buf[0] & 0x0F);                       // CSRC
             if ((buf[0] & 0x10) != 0) {                               // header extension
                 if (len < off + 4) continue;

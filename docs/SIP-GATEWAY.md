@@ -3,9 +3,8 @@
 Turn the SIM phone into a GSM↔VoIP gateway, with a SIP server on eu-1 and a SIP client inside nsms.
 
 - Written: 2026-12-23, against nsms 4.6
-- Status: **in progress.** Stage 1 (server) live. Stage 2 (in-app client) built in 4.7 and tested against a local SIP proxy;
-  not yet tried on a phone. Calls through eu-1 need `transport-udp-local` removed from `pjsip.conf`: Asterisk sends its own
-  requests from 127.0.0.1 and cannot reach Tailscale phones.
+- Status: **stages 1 to 3 work** (4.12, 2026-12-23): VoIP users and extensions from the admin panel, and calls out through a
+  phone's SIM with sound. Starting the helper without a computer is built but not yet confirmed on a phone.
 - Related: [call audio](CALL-AUDIO.md) (the audio bridge this depends on), memory note `call-audio-feasibility`.
 
 ## Architecture
@@ -55,6 +54,29 @@ In `/nsms/admin`, a "SIP" section: gateway endpoint username + password, list of
 (add/remove, each with a password), the RTP/signalling transport in use, and a live registration-status chip
 (is the phone registered?). Writes a config the server renders into Asterisk PJSIP (wizard/realtime or a small
 templated reload), never editing Asterisk files by hand from the browser.
+
+## How it fits together (4.9)
+
+- Users and phones are `type=wizard` sections in `/etc/asterisk/pjsip_wizard.conf`, written over AMI by `nsms_sip.py`.
+  The AOR must have the same name as the user, which the wizard guarantees.
+- Routing lives in AstDB and is read by `server/nsms-inbox/asterisk/extensions.conf` (installed by hand to
+  `/etc/asterisk/`): `nsms-user/<name>`, `nsms-out/<user>` (a phone, or `none`), `nsms/default-out`.
+- The phone gets the number in the Request-URI. `SimBridge` dials it, waits for the far side to answer, then answers SIP.
+- `ShellBridge` carries the call audio. It runs as the `shell` user from the installed APK, started with
+  `android/tools/bridge.sh` over adb after each phone restart or app update. It listens on 127.0.0.1 only, and its random
+  token reaches the app through a broadcast that only shell and the system may send.
+- Since 4.10 the app connects over public TLS (`eu-1.mfadem.ir:5061`, certificate checked, audio only as SRTP with SDES keys)
+  or over Tailscale UDP. Plain 5060 stays off the public internet.
+- Since 4.11 every user has an internal extension, 201 to 299 (`nsms-ext/<ext>`, `nsms-extof/<name>`). 1xx is left alone because
+  emergency numbers live there. An unknown 2xx is refused and never reaches a SIM. The app gets the list from
+  `POST /nsms/sip/contacts` over HTTPS with its own SIP login.
+- Since 4.11 the phone can start the helper itself (Android 12+): `SelfAdb` pairs once with Wireless debugging (code typed into a
+  notification) and reconnects after each restart. It grants the app `WRITE_SECURE_SETTINGS`, used only to turn Wireless
+  debugging back on. `AdbClient` and `Spake2` are our own code. Real pairing on a phone is **not tested yet**.
+- One SIM call at a time per phone; a call is refused while the owner is on the phone.
+- Confirmed on a real SIM call with 4.12 (S5e to S25 to a phone number, 2026-12-23). 4.11 connected without sound because
+  `AudioRecord` was opened without the `com.android.shell` context. The phone's own microphone is muted during a bridged call and
+  restored afterwards; the SIP page shows a sound report for the last call.
 
 ## New UI
 

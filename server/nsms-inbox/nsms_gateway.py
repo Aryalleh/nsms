@@ -65,6 +65,12 @@ class Gateway:
             CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY, name TEXT, hash TEXT UNIQUE, created REAL, used REAL);
         """)
 
+    def rows(self, sql, args=()):
+        with self.cond:
+            cur = self.db.execute(sql, args)
+            names = [c[0] for c in cur.description or ()]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+
     # ---- extra app keys (made in the admin panel; only a hash is stored)
 
     def key_ok(self, key):

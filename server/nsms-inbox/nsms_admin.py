@@ -18,7 +18,7 @@ import time
 
 from nsms_sip import SipError
 
-VERSION = "4.2"
+VERSION = "4.11"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
@@ -42,9 +42,24 @@ class Admin:
             self.html = f.read()
         with open(os.path.join(here, "qrcode.js"), encoding="utf-8") as f:
             self.html = self.html.replace("__QRCODE_JS__", f.read())
+        self.fonts = {}
+        for w in ("Regular", "Bold"):
+            f = os.path.join(here, "Vazirmatn-%s.woff2" % w)
+            if os.path.exists(f):
+                with open(f, "rb") as fh:
+                    self.fonts["/admin/%s.woff2" % w.lower()] = fh.read()
         self.ops = {n[3:]: getattr(self, n) for n in dir(self) if n.startswith("op_")}
 
     # ------------------------------------------------------------ http
+
+    def font(self, h, path):
+        data = self.fonts[path]
+        h.send_response(200)
+        h.send_header("content-type", "font/woff2")
+        h.send_header("content-length", str(len(data)))
+        h.send_header("cache-control", "public, max-age=2592000")
+        h.end_headers()
+        h.wfile.write(data)
 
     def page(self, h):
         nonce = secrets.token_urlsafe(16)
@@ -54,7 +69,7 @@ class Admin:
         h.send_header("content-length", str(len(data)))
         h.send_header("cache-control", "no-store")
         h.send_header("content-security-policy",
-                      "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; img-src data:; "
+                      "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; font-src 'self'; img-src data:; "
                       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'" % (nonce, nonce))
         h.send_header("x-content-type-options", "nosniff")
         h.send_header("referrer-policy", "no-referrer")
@@ -136,10 +151,7 @@ class Admin:
     # ------------------------------------------------------------ operations
 
     def _rows(self, sql, args=()):
-        with self.gw.cond:
-            cur = self.gw.db.execute(sql, args)
-            names = [c[0] for c in cur.description or ()]
-            return [dict(zip(names, r)) for r in cur.fetchall()]
+        return self.gw.rows(sql, args)
 
     def op_overview(self, b):
         day = time.time() - 86400
@@ -149,13 +161,25 @@ class Admin:
                        (day, day))[0]
         return {"version": VERSION, "started": int(self.started), "keep_days": self.gw.keep // 86400, "counts": n,
                 "navatel": {"configured": bool(self.panel), "token_expires": self.panel.token_exp() if self.panel else None},
-                "devices": self.gw.handle("devices", {})["devices"]}
+                "devices": self.gw.handle("devices", {})["devices"], "days": self._days()}
+
+    def _days(self):
+        """شمار دریافتی و ارسالی هفت شبانه‌روز گذشته؛ بازه آخر همین ۲۴ ساعت اخیر است"""
+        now = int(time.time() * 1000)
+        out = [{"end": now - (6 - i) * 86400000, "in": 0, "out": 0} for i in range(7)]
+        for r in self._rows("SELECT (? - ts) / 86400000 AS ago, type, count(*) AS n FROM messages "
+                            "WHERE ts > ? AND ts <= ? GROUP BY ago, type", (now, now - 7 * 86400000, now)):
+            if 0 <= r["ago"] < 7:
+                out[6 - r["ago"]]["in" if r["type"] == 1 else "out"] += r["n"]
+        return out
 
     def op_messages(self, b):
         where, args = ["1"], []
         if b.get("device"):
             where.append("device=?")
             args.append(str(b["device"]))
+        if b.get("dir") in ("in", "out"):
+            where.append("type=1" if b["dir"] == "in" else "type<>1")
         if b.get("q"):
             q = "%" + str(b["q"]).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             where.append("(body LIKE ? ESCAPE '\\' OR addr LIKE ? ESCAPE '\\')")
@@ -211,6 +235,7 @@ class Admin:
         self._write_pw_file(new)
         with self.lock:
             self.password = new.encode()
+            self.sessions = {}      # همه نشست‌ها، از جمله همین یکی، باید با رمز تازه وارد شوند
         log.info("admin password changed")
         return {"ok": True}
 
@@ -229,27 +254,30 @@ class Admin:
 
     # ------------------------------------------------------------ SIP gateway
 
+    def _sip(self, fn, *args, **kw):
+        if not self.sip:
+            raise ValueError("دروازه SIP روی این سرور پیکربندی نشده")
+        try:
+            return fn(self.sip)(*args, **kw)
+        except (SipError, OSError) as e:
+            raise ValueError(str(e) if isinstance(e, SipError) else "سرور SIP پاسخ نداد")
+
     def op_sip(self, b):
         if not self.sip:
             return {"configured": False}
-        return {"configured": True, "endpoints": self.sip.endpoints(), "info": self.sip.info}
+        return {"configured": True, "info": self.sip.info, "endpoints": self._sip(lambda s: s.endpoints),
+                "default_out": self._sip(lambda s: s.default_out)}
 
-    def op_sip_add(self, b):
-        if not self.sip:
-            raise ValueError("دروازه SIP روی این سرور پیکربندی نشده")
-        try:
-            self.sip.add_endpoint(str(b.get("name") or ""), str(b.get("password") or ""))
-        except SipError as e:
-            raise ValueError(str(e))
+    def op_sip_save(self, b):
+        return self._sip(lambda s: s.save, b.get("name"), b.get("label"), str(b.get("kind") or "user"),
+                         b.get("password"), str(b.get("route") or ""), bool(b.get("create")), b.get("ext"))
+
+    def op_sip_default(self, b):
+        self._sip(lambda s: s.set_default, b.get("name"))
         return {"ok": True}
 
     def op_sip_remove(self, b):
-        if not self.sip:
-            raise ValueError("دروازه SIP روی این سرور پیکربندی نشده")
-        try:
-            self.sip.remove_endpoint(str(b.get("name") or ""))
-        except SipError as e:
-            raise ValueError(str(e))
+        self._sip(lambda s: s.remove, b.get("name"))
         return {"ok": True}
 
     def op_inbox(self, b):

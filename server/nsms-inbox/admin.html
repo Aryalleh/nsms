@@ -10,81 +10,113 @@
 <meta name="robots" content="noindex">
 <title>مدیریت nsms</title>
 <style nonce="__NONCE__">
-:root { color-scheme: light dark; --bg:#f4f6f8; --card:#fff; --line:#dde3e8; --text:#17212b; --dim:#5d6b78; --acc:#0b7285; --on:#fff; --ok:#1b7f4b; --bad:#b3261e; --soft:#e3f1f4; }
-@media (prefers-color-scheme: dark) { :root { --bg:#10161b; --card:#18212a; --line:#2a3641; --text:#e6edf2; --dim:#9aa9b5; --acc:#5cc3d6; --on:#07252b; --ok:#63cf98; --bad:#ff8f86; --soft:#1c3138; } }
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body { margin:0; background:var(--bg); color:var(--text); font:15px/1.7 Vazirmatn, "Segoe UI", Tahoma, sans-serif; }
-header { background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:1; }
-.bar { max-width:1000px; margin:auto; padding:10px 16px; display:flex; align-items:center; gap:12px; }
-.bar b { font-size:17px; margin-inline-end:auto; }
-nav { max-width:1000px; margin:auto; padding:0 10px; display:flex; gap:4px; overflow-x:auto; }
-nav button { background:none; border:0; border-bottom:3px solid transparent; border-radius:0; color:var(--dim); padding:10px 12px; white-space:nowrap; }
-nav button.on { color:var(--acc); border-color:var(--acc); font-weight:600; }
-main { max-width:1000px; margin:auto; padding:16px; display:grid; gap:16px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
-h2 { font-size:16px; margin:0 0 10px; }
-.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
-.stats div b { display:block; font-size:22px; line-height:1.4; }
-.dim, small { color:var(--dim); font-size:13px; }
-.row { display:flex; gap:10px; align-items:flex-start; padding:12px 0; border-top:1px solid var(--line); }
-.row:first-child { border-top:0; }
-.row > .m { flex:1; min-width:0; }
-.body { white-space:pre-wrap; overflow-wrap:anywhere; }
-.tag { font-size:12px; border-radius:99px; padding:1px 9px; background:var(--soft); color:var(--acc); white-space:nowrap; }
-.tag.ok { color:var(--ok); } .tag.bad { color:var(--bad); }
-button, input, select, textarea { font:inherit; color:inherit; border-radius:8px; border:1px solid var(--line); padding:8px 12px; background:var(--card); min-height:42px; }
-button { cursor:pointer; } button:disabled { opacity:.5; }
-button.p { background:var(--acc); color:var(--on); border-color:var(--acc); font-weight:600; }
-button.d { color:var(--bad); }
-:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
-form, .tools { display:flex; flex-wrap:wrap; gap:10px; } form label { flex:1 1 200px; display:grid; gap:4px; font-size:13px; color:var(--dim); }
-form label.full { flex-basis:100%; } input, select, textarea { width:100%; color:var(--text); font-size:15px; } .tools input, .tools select { flex:1 1 180px; width:auto; }
-code { background:var(--soft); padding:6px 10px; border-radius:8px; display:block; direction:ltr; text-align:left; overflow-wrap:anywhere; user-select:all; }
-#login { max-width:360px; margin:14vh auto 0; }
-#msg { position:fixed; bottom:16px; inset-inline:16px; margin:auto; max-width:420px; background:var(--text); color:var(--bg); padding:10px 16px; border-radius:10px; }
-.qr img{width:190px;height:190px;background:#fff;padding:8px;border-radius:10px;image-rendering:pixelated}
+@font-face{font-family:Vazirmatn;src:url(admin/regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Vazirmatn;src:url(admin/bold.woff2) format("woff2");font-weight:700;font-display:swap}
+:root{color-scheme:light dark;--bg:#f8fafc;--card:#fff;--soft:#f1f5f9;--line:#e2e8f0;--text:#1e293b;--dim:#5b6b82;--acc:#0d9488;--acc2:#0f766e;--accs:#e6f7f5;--on:#fff;--ind:#4f46e5;--inds:#eef2ff;--ok:#047857;--oks:#d1fae5;--bad:#be123c;--bads:#ffe4e6;--am:#854d0e;--ams:#fef3c7}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#131c2e;--soft:#1b2638;--line:#26344a;--text:#e8eef7;--dim:#9fb0c6;--acc:#2dd4bf;--acc2:#5eead4;--accs:#12332f;--on:#042f2b;--ind:#a5b4fc;--inds:#1e2350;--ok:#6ee7b7;--oks:#0c3a2d;--bad:#fda4af;--bads:#43161f;--am:#fcd34d;--ams:#3d2f0c}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.8 Vazirmatn,"Segoe UI",Tahoma,sans-serif}
+h1{font-size:18px;margin:0}h2{font-size:16px;margin:0}p{margin:0}
+.ic{width:20px;height:20px;fill:currentColor;flex:none}
+#app{display:flex;min-height:100vh}
+#side{width:256px;flex:none;background:var(--card);border-inline-end:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line)}
+.brand b{display:block;line-height:1.3;font-size:16px}
+.logo{width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,#0f766e,#4f46e5);color:#fff;display:grid;place-items:center;flex:none}
+#tabs{padding:12px 16px;flex:1;display:flex;flex-direction:column;gap:4px;overflow:auto}
+#tabs p{font-size:12px;font-weight:700;color:var(--dim);padding:10px 12px 2px}
+#tabs button{display:flex;align-items:center;gap:12px;border:0;background:none;border-radius:12px;padding:8px 12px;color:var(--dim);text-align:start}
+#tabs button:hover{background:var(--soft)}#tabs button.on{background:var(--accs);color:var(--acc2);font-weight:700}
+.srv{margin:16px;padding:12px;border-radius:12px;background:var(--soft);font-size:12px}
+.wrap{flex:1;min-width:0}
+header{height:64px;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 32px;position:sticky;top:0;z-index:2}
+header h1{margin-inline-end:auto}
+main{padding:32px;display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;min-width:0}
+.card.flush{padding:0;overflow:hidden}.hd{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}.flush .hd{padding:20px 20px 0}
+.hd>div{margin-inline-end:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px}
+.stat{padding:20px;display:grid;grid-template-columns:1fr auto}.stat b{font-size:28px;line-height:1.5}.stat small{grid-column:1/-1}
+.tile{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--accs);color:var(--acc2);flex:none}
+.tile.ind{background:var(--inds);color:var(--ind)}.tile.bad{background:var(--bads);color:var(--bad)}
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:24px;align-items:start}.half{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;align-items:start}
+.col{display:grid;gap:24px;min-width:0}
+.dim,small{color:var(--dim);font-size:12px}
+.row{display:flex;gap:12px;align-items:center;padding:14px 20px;border-top:1px solid var(--line)}.row>.m{flex:1;min-width:0}.row.sel{background:var(--accs)}
+.empty{padding:20px;color:var(--dim)}.body{white-space:pre-wrap;overflow-wrap:anywhere}
+.tag{font-size:12px;font-weight:700;border-radius:99px;padding:1px 10px;background:var(--soft);color:var(--dim);white-space:nowrap}
+.tag.ok{background:var(--oks);color:var(--ok)}.tag.bad{background:var(--bads);color:var(--bad)}.tag.ind{background:var(--inds);color:var(--ind)}.tag.acc{background:var(--accs);color:var(--acc2)}.tag.am{background:var(--ams);color:var(--am)}
+button,input,select,textarea{font:inherit;color:inherit}
+.btn,input,select,textarea{min-height:44px;border-radius:12px;border:1px solid var(--line);padding:8px 14px;background:var(--card)}
+input,select,textarea{width:100%;background:var(--soft);color:var(--text)}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}.btn:hover{background:var(--soft)}
+.btn.p{background:#0f766e;border-color:#0f766e;color:#fff;font-weight:700}.btn.p:hover{background:#115e59}.btn.d{color:var(--bad)}.btn.w{width:100%}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+form{display:grid;gap:16px}label{display:grid;gap:6px;font-weight:700;font-size:13px}label small{font-weight:400}label input,label select,label textarea{font-weight:400;font-size:14px}
+.pw{position:relative;display:block}.pw input{padding-left:48px}.pw button{position:absolute;left:4px;top:4px;width:36px;height:36px;border:0;background:none;display:grid;place-items:center;color:var(--dim);border-radius:8px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--soft)}.seg button{flex:1;border:0;background:none;border-radius:8px;min-height:36px;padding:4px 14px;color:var(--dim);white-space:nowrap}.seg button.on{background:var(--card);color:var(--acc2);font-weight:700;box-shadow:0 1px 2px #0002}
+.tools{display:flex;gap:12px;flex-wrap:wrap}.tools input{flex:2 1 240px;width:auto}.tools select{flex:1 1 160px;width:auto}
+.note{background:var(--inds);color:var(--text);border-radius:12px;padding:12px 16px;font-size:12px}
+.hero{border-radius:16px;padding:24px;background:linear-gradient(to left,#0f766e,#4f46e5);color:#fff;display:flex;gap:20px;align-items:center;flex-wrap:wrap}.hero .m{flex:1;min-width:200px}.hero b{font-size:20px;display:block}.hero small{color:#fffd}.hero .tile{background:#fff2;color:#fff;width:56px;height:56px}
+.hero select{width:auto;background:#fff;color:#0f172a;min-width:170px;color-scheme:light}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0}dl div{background:var(--soft);border-radius:12px;padding:12px 16px}dt{font-size:12px;color:var(--dim)}dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+code{background:var(--soft);padding:8px 12px;border-radius:10px;display:block;direction:ltr;text-align:left;overflow-wrap:anywhere;user-select:all}
+.qr img{width:190px;height:190px;background:#fff;padding:8px;border-radius:12px;image-rendering:pixelated;display:block;margin:auto}
+#chart{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;height:220px}.day{display:grid;grid-template-rows:1fr auto;text-align:center;font-size:12px;color:var(--dim);min-width:0}.bars{display:flex;align-items:flex-end;justify-content:center;gap:4px;border-bottom:1px solid var(--line)}.bars i{width:32%;max-width:22px;min-height:2px;border-radius:6px 6px 0 0;background:#14b8a6}.bars i+i{background:#6366f1}
+.lg{display:inline-block;width:10px;height:10px;border-radius:9px;background:#14b8a6;margin-inline:10px 5px}.lg.o{background:#6366f1}
+#login{min-height:100vh;display:grid;place-items:center;align-content:center;gap:24px}#login .card{width:min(420px,100%);border-radius:24px;padding:32px}#login .top{text-align:center}#login .logo{width:64px;height:64px;margin:0 auto 8px;border-radius:18px}#login .logo .ic{width:32px;height:32px}
+#msg{position:fixed;bottom:20px;inset-inline:16px;margin:auto;max-width:440px;width:fit-content;background:var(--text);color:var(--bg);padding:10px 18px;border-radius:12px;z-index:9}
+@media(max-width:980px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){#app{display:block}#side{width:auto;height:auto;position:static;border:0}.srv,#tabs p{display:none}#tabs{flex-direction:row;padding:8px 12px;border-bottom:1px solid var(--line)}#tabs button{white-space:nowrap}header{padding:0 16px}main{padding:16px;gap:16px}.row{flex-wrap:wrap;padding:12px 16px}.col,.two,.half{gap:16px}}
 </style>
 </head>
 <body>
-<main id="login" hidden><section class="card"><h2>ورود به مدیریت nsms</h2>
-  <form id="f-login"><label class="full">رمز مدیر<input id="pw" type="password" autocomplete="current-password" required dir="ltr"></label><button class="p">ورود</button></form>
-  <p class="dim" id="login-err" role="alert"></p></section></main>
+<svg hidden><symbol id="i-dash" viewBox="0 0 24 24"><path d="M12 4a9 9 0 0 0-9 9c0 2.300.900 4.400 2.300 6h13.400A9 9 0 0 0 12 4zm4.200 4.400-3 5.300a1.700 1.700 0 1 1-2.400-1.900z"/></symbol><symbol id="i-msg" viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 0-2z"/></symbol><symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.600 10.800a15 15 0 0 0 6.600 6.600l2.200-2.200a1 1 0 0 1 1-.200 11.400 11.400 0 0 0 3.600.600 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.500a1 1 0 0 1 1 1c0 1.200.200 2.400.600 3.600a1 1 0 0 1-.300 1z"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><path d="M7 7a5 5 0 1 0 4.600 7H14v3h3v-3h2v-4h-7.400A5 5 0 0 0 7 7zm0 3.500a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3z"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.400 9.700 8 11 4.600-1.300 8-6 8-11V5zm-1.200 14L7 12.200l1.400-1.400 2.400 2.400 4.800-4.800L17 9.800z"/></symbol><symbol id="i-sim" viewBox="0 0 24 24"><path d="M8 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6zm0 9v7h8v-7zm2 2h1.500v3H10zm2.500 0H14v3h-1.500z"/></symbol><symbol id="i-device" viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h10V5zm5 13.300a1.200 1.200 0 1 0 0 2.400 1.200 1.200 0 0 0 0-2.400z"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3 1.500 21h21zm-1 7h2v5h-2zm0 6.500h2v2h-2z"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></symbol><symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L18.500 9.500l-4-4L4 16zM16 4l4 4 1.500-1.500a1.400 1.400 0 0 0 0-2l-2-2a1.400 1.400 0 0 0-2 0z"/></symbol><symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 5C6.500 5 2.700 9.400 1.500 12c1.200 2.600 5 7 10.500 7s9.300-4.400 10.500-7C21.300 9.400 17.500 5 12 5zm0 11.500a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9zm0-2.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></symbol><symbol id="i-tower" viewBox="0 0 24 24"><path d="M12 8a2 2 0 0 1 1 3.700V21h-2v-9.300A2 2 0 0 1 12 8zM7.800 5.800l1.400 1.400a4 4 0 0 0 0 5.600l-1.400 1.400a6 6 0 0 1 0-8.400zm8.400 0a6 6 0 0 1 0 8.400l-1.400-1.400a4 4 0 0 0 0-5.600zM5 3l1.400 1.400a8 8 0 0 0 0 11.200L5 17A10 10 0 0 1 5 3zm14 0a10 10 0 0 1 0 14l-1.400-1.400a8 8 0 0 0 0-11.200z"/></symbol></svg>
+<main id="login" hidden><div class="top"><div class="logo"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg></div><h1 dir="ltr">nsms</h1><p class="dim">پنل مدیریت سرور پیامک و دروازه تلفن</p></div>
+<section class="card"><form id="f-login"><h2>ورود به پنل</h2><label>رمز عبور<span class="pw"><input id="pw" type="password" dir="ltr" autocomplete="current-password" required><button type="button" data-eye="pw" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><button class="btn p">ورود</button>
+<p class="note">پس از ۵ تلاش ناموفق، ورود از این نشانی برای ۱۵ دقیقه بسته می‌شود.</p></form><p class="tag bad" id="login-err" role="alert" hidden></p></section></main>
 <div id="app" hidden>
-<header><div class="bar"><b>مدیریت nsms</b><button id="refresh">تازه‌سازی</button><button id="logout">خروج</button></div>
-<nav id="tabs"><button data-t="home">وضعیت</button><button data-t="msgs">پیامک‌ها</button><button data-t="send">ارسال</button><button data-t="api">خط API</button><button data-t="sip">دروازه SIP</button><button data-t="keys">کلیدها</button></nav></header>
-<main id="t-home"><section class="card stats" id="stats"></section>
-  <section class="card"><h2>گوشی‌ها</h2><div id="devices"></div></section>
-  <section class="card"><h2>پاک کردن متن‌ها</h2><p class="dim" id="keep"></p><button class="d" id="purge">پاک کردن همه پیامک‌ها از سرور</button></section></main>
-<main id="t-msgs"><section class="card"><div class="tools"><input id="q" type="search" placeholder="جستجو در متن یا شماره" aria-label="جستجو"><select id="dev" aria-label="گوشی"></select></div>
-  <div id="messages"></div><button id="more" hidden>بیشتر</button></section></main>
-<main id="t-send"><section class="card"><h2>ارسال پیامک با گوشی</h2><form id="f-send">
-  <label>سیم‌کارت<select id="s-line" required></select></label><label>شماره<input id="s-dest" inputmode="tel" dir="ltr" required placeholder="09121234567"></label>
-  <label class="full">متن<textarea id="s-text" rows="3" maxlength="2000" required></textarea></label><button class="p">ارسال</button></form></section>
-  <section class="card"><h2>آخرین ارسال‌ها</h2><div id="jobs"></div></section></main>
-<main id="t-api"><section class="card"><h2>پیامک‌های دریافتی خط API، ۷ روز اخیر</h2><div id="inbox"></div></section></main>
-<main id="t-sip"><section class="card"><h2>دروازه SIP</h2>
-  <p class="dim" id="sip-off" hidden>دروازه SIP روی این سرور پیکربندی نشده است.</p>
-  <p class="dim" id="sip-info"></p><div id="sip-eps"></div></section>
-  <section class="card"><h2>افزودن نقطهٔ نرم‌افزاری (softphone)</h2>
-  <p class="dim">برای هر نرم‌افزار تلفن یک نام و رمز بسازید. تماس‌های خروجیِ آن از سیم‌کارت گوشی برقرار می‌شود.</p>
-  <form id="f-sip"><label>نام کاربری<input id="sip-name" maxlength="30" dir="ltr" required placeholder="alice"></label>
-  <label>رمز<input id="sip-pass" type="password" dir="ltr" minlength="8" required></label><button class="p">افزودن</button></form></section></main>
-<main id="t-keys"><section class="card"><h2>کلید تازه</h2><p class="dim">برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا اگر لازم شد فقط همان را باطل کنید. هر کلید می‌تواند پیامک بفرستد و بخواند.</p>
-  <form id="f-key"><label>نام<input id="k-name" maxlength="60" required placeholder="مثلاً گوشی خانه"></label><button class="p">ساخت کلید</button></form>
-  <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود. آن را در «کلید سرویس» اپ وارد کنید:</p><code id="k-val"></code>
-    <p class="dim">یا در اپ «گوشی دیگر ← اسکن QR» را بزنید و این کد را بخوانید تا آدرس سرور و کلید با هم تنظیم شوند:</p>
-    <div id="k-qr" class="qr"></div></div></section>
-  <section class="card"><h2>کلیدها</h2><div id="keys"></div></section>
-  <section class="card"><h2>تغییر رمز عبور پنل</h2>
-    <p class="dim">این پنل روی اینترنت باز است و می‌تواند پیامک‌ها را بخواند و بفرستد؛ رمزی طولانی و غیرقابل‌حدس بگذارید (حداقل ۸ نویسه، بدون فاصله). رمز ساده مثل ۱۲۳۴ پذیرفته نمی‌شود.</p>
-    <form id="f-pw">
-      <label>رمز فعلی<input id="pw-old" type="password" autocomplete="current-password" required></label>
-      <label>رمز تازه<input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></label>
-      <label>تکرار رمز تازه<input id="pw-new2" type="password" autocomplete="new-password" minlength="8" required></label>
-      <button class="p">ذخیرهٔ رمز تازه</button>
-    </form></section></main>
-</div>
+<aside id="side"><div class="brand"><span class="logo"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg></span><div><b dir="ltr">nsms</b><small>پنل مدیریت</small></div></div>
+<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
+<div class="srv"><b>سرور روشن است</b><div class="dim" id="uptime"></div></div></aside>
+<div class="wrap"><header><h1 id="title"></h1><button class="btn" id="refresh">تازه‌سازی</button><button class="btn" id="logout">خروج</button></header>
+
+<main id="t-home"><section class="stats" id="stats"></section>
+<div class="two"><section class="card"><div class="hd"><div><h2>پیام‌ها در ۷ روز گذشته</h2><small>پیامک‌های گوشی‌ها که روی سرور مانده‌اند</small></div><small><i class="lg"></i>دریافتی<i class="lg o"></i>ارسالی</small></div><div id="chart"></div></section>
+<section class="card flush"><div class="hd"><h2>وضعیت سرویس‌ها</h2></div><div id="services"></div></section></div></main>
+
+<main id="t-msgs"><section class="card"><div class="tools"><input id="q" type="search" placeholder="جستجو در متن یا شماره…" aria-label="جستجو"><select id="dev" aria-label="گوشی"></select>
+<div class="seg" id="dir"><button data-d="" class="on">همه</button><button data-d="in">دریافتی</button><button data-d="out">ارسالی</button><button data-d="api">خط API</button></div><button class="btn p" id="new"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>پیام جدید</button></div></section>
+<div class="two" id="compose" hidden><section class="card"><form id="f-send"><h2>ارسال پیامک با گوشی</h2><label>سیم‌کارت<select id="s-line" required></select></label><label>شماره<input id="s-dest" inputmode="tel" dir="ltr" required placeholder="09121234567"></label><label>متن<textarea id="s-text" rows="3" maxlength="2000" required></textarea></label><button class="btn p">ارسال</button></form></section>
+<section class="card flush"><div class="hd"><h2>آخرین ارسال‌ها</h2></div><div id="jobs"></div></section></div>
+<section class="card flush"><div id="messages"></div><button class="btn w" id="more" hidden>بیشتر</button></section></main>
+
+<main id="t-sip"><section class="card" id="sip-off" hidden>دروازه SIP روی این سرور پیکربندی نشده است.</section>
+<div class="two" id="sip-on"><div class="col">
+<section class="hero"><span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-sim"/></svg></span><div class="m"><small>گوشی خروجی پیش‌فرض</small><b id="gw-name"></b><small id="gw-sub"></small></div><label>تغییر گوشی<select id="gw-sel"></select></label></section>
+<section class="card flush"><div class="hd"><div><h2>کاربران VoIP و گوشی‌ها</h2><small id="sip-count"></small></div><button class="btn p" id="sip-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>افزودن</button></div><div id="sip-eps"></div></section>
+<section class="card"><div class="hd"><h2>اطلاعات سرور</h2></div><dl id="sip-info"></dl></section></div>
+<div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۰ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
+<section class="card"><form id="f-sip"><div><h2 id="sf-title"></h2><small id="sf-sub"></small></div>
+<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="phone">گوشی سیم‌کارت (خروجی تماس)</option></select></label>
+<label>نام نمایشی<input id="sf-label" maxlength="40" placeholder="مثلاً لپ‌تاپ"></label>
+<label>نام کاربری<input id="sf-name" dir="ltr" maxlength="30" required autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9_\-]+" title="حروف کوچک انگلیسی، عدد، - و _" placeholder="laptop"></label>
+<label id="sf-ext-l">شماره داخلی<input id="sf-ext" dir="ltr" inputmode="numeric" maxlength="3" pattern="2[0-9][1-9]|2[1-9]0" title="از 201 تا 299" placeholder="201"><small>۲۰۱ تا ۲۹۹؛ خالی بگذارید تا خودکار داده شود.</small></label>
+<label id="sf-pass-l">رمز عبور<span class="pw"><input id="sf-pass" type="password" dir="ltr" autocomplete="new-password" maxlength="64"><button type="button" data-eye="sf-pass" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span><small id="sf-pass-h"></small></label>
+<label id="sf-route-l">تماس با شماره‌ها از<select id="sf-route"></select><small>تماس کاربران با نام کاربری همدیگر همیشه باز است.</small></label>
+<button class="btn p" id="sf-save"></button><button class="btn" type="button" id="sf-cancel" hidden>انصراف</button><button class="btn d" type="button" id="sf-del" hidden>حذف این نقطه</button></form></section></div></div></main>
+
+<main id="t-keys"><section class="card"><div class="hd"><div><h2>کلیدهای API</h2><small>برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا بتوانید فقط همان را باطل کنید.</small></div></div>
+<form id="f-key" class="tools"><input id="k-name" maxlength="60" required placeholder="نام کلید، مثلاً گوشی خانه" aria-label="نام کلید"><button class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>ساخت کلید</button></form>
+<div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود:</p><code id="k-val"></code><p class="dim">یا در اپ «دستگاه‌ها ← اسکن QR» را بزنید و این کد را بخوانید:</p><div id="k-qr" class="qr"></div></div></section>
+<section class="card flush"><div id="keys"></div></section><section class="card flush"><div class="hd"><h2>دستگاه‌های متصل</h2></div><div id="devices"></div></section></main>
+
+<main id="t-sec"><div class="half"><section class="card"><form id="f-pw"><div><h2>تغییر رمز عبور پنل</h2><small>بعد از تغییر، همه نشست‌ها بسته می‌شوند و باید دوباره وارد شوید.</small></div>
+<label>رمز فعلی<span class="pw"><input id="pw-old" type="password" dir="ltr" autocomplete="current-password" required><button type="button" data-eye="pw-old" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><label>رمز تازه<span class="pw"><input id="pw-new" type="password" dir="ltr" autocomplete="new-password" minlength="8" required><button type="button" data-eye="pw-new" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><label>تکرار رمز تازه<span class="pw"><input id="pw-new2" type="password" dir="ltr" autocomplete="new-password" minlength="8" required><button type="button" data-eye="pw-new2" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><button class="btn p">به‌روزرسانی رمز</button></form></section>
+<div class="col"><section class="card"><div class="hd"><h2>نشست و قفل ورود</h2></div><dl><div><dt>انقضای نشست</dt><dd>۱۲ ساعت پس از ورود</dd></div><div><dt>آستانه قفل</dt><dd>۵ تلاش ناموفق</dd></div><div><dt>مدت قفل</dt><dd>۱۵ دقیقه</dd></div></dl></section>
+<section class="card"><div class="hd"><h2>نگهداری پیام‌ها</h2></div><p class="dim" id="keep"></p><br><button class="btn d" id="purge">پاک کردن همه پیامک‌ها از سرور</button></section></div></div></main>
+</div></div>
 <div id="msg" role="status" hidden></div>
 <script nonce="__NONCE__">__QRCODE_JS__</script>
 <script nonce="__NONCE__">
@@ -112,9 +144,13 @@ async function api(op, body) {
   return j;
 }
 const run = (fn) => async (e) => { if (e && e.preventDefault) e.preventDefault(); try { await fn(e); } catch (x) { say(x.message); } };
-function fill(sel, items, empty) { $(sel).replaceChildren(...(items.length ? items : [el('p', { className: 'dim', textContent: empty })])); }
+function fill(sel, items, empty) { $(sel).replaceChildren(...(items.length ? items : [el('p', { className: 'empty', textContent: empty })])); }
 
-let ov = { devices: [] }, tab = 'home', offset = 0;
+let ov = { devices: [] }, tab = 'home', offset = 0, dir = '', sipData = null, editing = '';
+const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
+const icon = (n) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
+const tile = (n, c) => el('span', { className: 'tile ' + (c || '') }, icon(n));
+const tag = (t, c) => el('span', { className: 'tag ' + (c || ''), textContent: t });
 function show(on) { $('#app').hidden = !on; $('#login').hidden = on; if (!on) $('#pw').focus(); }
 const devName = (id) => (ov.devices.find((d) => d.id === id) || { name: id }).name;
 const simName = (dev, sub) => {
@@ -123,18 +159,36 @@ const simName = (dev, sub) => {
 };
 async function overview() {
   ov = await api('overview');
-  const n = ov.navatel, exp = n.token_expires;
-  const stat = (v, l) => el('div', {}, el('b', { textContent: v }), el('small', { textContent: l }));
+  const n = ov.navatel, exp = n.token_expires, on = ov.devices.filter((d) => d.online).length;
+  const stat = (l, v, s, i, c) => el('div', { className: 'card stat' }, el('div', {}, el('div', { className: 'dim', textContent: l }), el('b', { textContent: v })), tile(i, c), el('small', { textContent: s }));
   $('#stats').replaceChildren(
-    stat(num(ov.devices.filter((d) => d.online).length) + ' از ' + num(ov.devices.length), 'گوشی آنلاین'),
-    stat(num(ov.counts.messages), 'پیامک روی سرور'), stat(num(ov.counts.sent), 'ارسال موفق در ۲۴ ساعت'), stat(num(ov.counts.failed), 'ناموفق در ۲۴ ساعت'),
-    stat(!n.configured ? 'خاموش' : exp && exp * 1000 > Date.now() ? 'متصل' : 'نیاز به ورود', n.configured && exp ? 'نواتل، توکن تا ' + when(exp * 1000) : 'نواتل'),
-    stat(ov.version, 'روشن از ' + when(ov.started * 1000)));
+    stat('دستگاه‌های متصل', `${num(on)} از ${num(ov.devices.length)}`, `${num(ov.devices.length - on)} دستگاه آفلاین`, 'device'),
+    stat('پیامک روی سرور', num(ov.counts.messages), `نگهداری تا ${num(ov.keep_days)} روز`, 'msg', 'ind'),
+    stat('ارسال موفق', num(ov.counts.sent), 'در ۲۴ ساعت گذشته', 'msg'),
+    stat('ارسال ناموفق', num(ov.counts.failed), 'در ۲۴ ساعت گذشته', 'warn', 'bad'));
+  const up = Math.max(0, Date.now() / 1000 - ov.started);
+  $('#uptime').textContent = `نسخه ${ov.version}، روشن از ${up < 3600 ? num(Math.floor(up / 60)) + ' دقیقه' : up < 86400 ? num(Math.floor(up / 3600)) + ' ساعت' : num(Math.floor(up / 86400)) + ' روز'} پیش`;
+  const max = Math.max(1, ...ov.days.flatMap((d) => [d.in, d.out]));
+  $('#chart').replaceChildren(...ov.days.map((d, k) => {
+    const bar = (v) => { const b = el('i', {}); b.style.height = (v / max * 100) + '%'; return b; };
+    const name = k === 6 ? '۲۴ ساعت اخیر' : new Date(d.end - 43200000).toLocaleDateString('fa-IR', { weekday: 'short' });
+    return el('div', { className: 'day', title: `${num(d.in)} دریافتی، ${num(d.out)} ارسالی` }, el('div', { className: 'bars' }, bar(d.in), bar(d.out)), el('div', { textContent: name }));
+  }));
+  const svc = (i, t, s, l, c) => el('div', { className: 'row' }, tile(i), el('div', { className: 'm' }, el('div', { textContent: t }), el('small', { textContent: s })), tag(l, c));
+  const live = n.configured && exp && exp * 1000 > Date.now();
+  $('#services').replaceChildren(svc('msg', 'خط API نواتل', !n.configured ? 'ورود روی سرور تنظیم نشده' : exp ? 'توکن تا ' + when(exp * 1000) : 'هنوز وارد نشده', !n.configured ? 'خاموش' : live ? 'متصل' : 'نیاز به ورود', !n.configured ? '' : live ? 'ok' : 'am'),
+    svc('device', 'رله پیامک گوشی‌ها', `${num(on)} گوشی آنلاین`, 'فعال', 'ok'));
+  if (tab === 'home') api('sip').then((r) => {
+    if (!r.configured) return;
+    const reg = r.endpoints.filter((e) => e.registered).length, gw = r.endpoints.find((e) => e.name === r.default_out);
+    $('#services').append(svc('phone', 'سرور SIP', `${num(reg)} از ${num(r.endpoints.length)} نقطه وصل است`, 'فعال', 'ok'),
+      svc('sim', 'خروجی تماس', gw ? gw.label || gw.name : 'انتخاب نشده', gw && gw.registered ? 'آماده' : 'آفلاین', gw && gw.registered ? 'ok' : 'bad'));
+  }).catch((e) => $('#services').append(svc('phone', 'سرور SIP', e.message, 'خطا', 'bad')));
   $('#keep').textContent = `متن پیامک‌ها بعد از ${num(ov.keep_days)} روز خودکار پاک می‌شود. پیامک‌های خود گوشی‌ها دست نمی‌خورد.`;
-  fill('#devices', ov.devices.map((d) => el('div', { className: 'row' },
+  fill('#devices', ov.devices.map((d) => el('div', { className: 'row' }, tile('device'),
     el('div', { className: 'm' }, el('div', { textContent: d.name }), el('small', { textContent: (d.sims.map((s) => simName(d.id, s.subId)).join('، ') || 'بدون سیم‌کارت') + ' / آخرین اتصال ' + when(d.last_seen * 1000) })),
     el('span', { className: 'tag ' + (d.online ? 'ok' : 'bad'), textContent: d.online ? 'آنلاین' : 'آفلاین' }),
-    el('button', { className: 'd', textContent: 'حذف', on: run(async () => {
+    el('button', { className: 'btn d', textContent: 'حذف', on: run(async () => {
       if (!confirm(`«${d.name}» و پیامک‌هایش از سرور پاک شود؟ اگر اشتراک روی گوشی روشن باشد دوباره اضافه می‌شود.`)) return;
       await api('forget_device', { device: d.id }); await load();
     }) }))), 'هنوز گوشی‌ای وصل نشده. در اپ، «گوشی دیگر» و بعد «اشتراک» را روشن کنید.');
@@ -145,12 +199,13 @@ async function overview() {
   if (line) $('#s-line').value = line;
 }
 async function messages(more) {
+  if (dir === 'api') { $('#more').hidden = true; return inbox(); }
   offset = more ? offset + 50 : 0;
-  const r = await api('messages', { q: $('#q').value.trim(), device: $('#dev').value, offset });
+  const r = await api('messages', { q: $('#q').value.trim(), device: $('#dev').value, dir, offset });
   const rows = r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
     el('div', {}, el('bdi', { textContent: m.addr }), ' ', el('small', { textContent: `${when(m.ts)}، ${devName(m.device)} ${simName(m.device, m.sub)}` })),
     el('div', { className: 'body', dir: 'auto', textContent: m.body })),
-    el('span', { className: 'tag' + (m.type === 5 ? ' bad' : ''), textContent: m.type === 1 ? 'دریافت' : m.type === 5 ? 'ناموفق' : 'ارسال' })));
+    el('span', { className: 'tag ' + (m.type === 5 ? 'bad' : m.type === 1 ? 'acc' : 'ind'), textContent: m.type === 1 ? 'دریافت' : m.type === 5 ? 'ناموفق' : 'ارسال' })));
   if (more) $('#messages').append(...rows); else fill('#messages', rows, 'پیامکی نیست.');
   $('#more').hidden = !r.more;
 }
@@ -161,47 +216,98 @@ async function jobs() {
     el('div', {}, el('bdi', { textContent: j.dest }), ' ', el('small', { textContent: `${when(j.created * 1000)}، ${devName(j.device)} ${simName(j.device, j.sub)}` })),
     el('div', { className: 'body', dir: 'auto', textContent: j.text })),
     el('span', { className: 'tag ' + (j.state === 'sent' ? 'ok' : ['queued', 'taken'].includes(j.state) ? '' : 'bad'), textContent: STATES[j.state] + (j.code ? ` (کد ${j.code})` : '') }),
-    j.state === 'queued' ? el('button', { textContent: 'لغو', on: run(async () => { await api('cancel', { id: j.id }); await jobs(); }) }) : null)), 'هنوز چیزی ارسال نشده.');
+    j.state === 'queued' ? el('button', { className: 'btn', textContent: 'لغو', on: run(async () => { await api('cancel', { id: j.id }); await jobs(); }) }) : null)), 'هنوز چیزی ارسال نشده.');
   return r.jobs.some((j) => ['queued', 'taken'].includes(j.state));
 }
 async function keys() {
   const r = await api('keys');
   fill('#keys', [el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', { textContent: 'کلید اصلی (APP_KEY)' }), el('small', { textContent: 'در /etc/nsms-inbox.env روی سرور؛ فقط از همان‌جا عوض می‌شود' })))]
     .concat(r.keys.map((k) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', { textContent: k.name }), el('small', { textContent: `ساخت ${when(k.created * 1000)}، آخرین استفاده ${when((k.used || 0) * 1000)}` })),
-      el('button', { className: 'd', textContent: 'باطل کردن', on: run(async () => { if (confirm(`کلید «${k.name}» باطل شود؟`)) { await api('key_revoke', { id: k.id }); await keys(); } }) })))), '');
+      el('button', { className: 'btn d', textContent: 'باطل کردن', on: run(async () => { if (confirm(`کلید «${k.name}» باطل شود؟`)) { await api('key_revoke', { id: k.id }); await keys(); } }) })))), '');
 }
 async function inbox() {
-  if (!ov.navatel.configured) return fill('#inbox', [], 'ورود نواتل روی این سرور تنظیم نشده.');
-  fill('#inbox', [], 'در حال دریافت…');
+  if (!ov.navatel.configured) return fill('#messages', [], 'ورود نواتل روی این سرور تنظیم نشده.');
+  fill('#messages', [], 'در حال دریافت…');
   try {
     const r = await api('inbox');
-    fill('#inbox', r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
+    fill('#messages', r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
       el('div', {}, el('bdi', { textContent: m.addr || '' }), ' ', el('small', { textContent: when(Date.parse(m.time)) })), el('div', { className: 'body', dir: 'auto', textContent: m.body || '' })))), 'پیامکی نیست.');
-  } catch (e) { fill('#inbox', [], e.message); }
+  } catch (e) { fill('#messages', [], e.message); }
 }
+const epName = (e) => e.label || e.name;
 async function sip() {
-  const r = await api('sip');
-  $('#sip-off').hidden = !!r.configured;
-  if (!r.configured) { $('#sip-info').textContent = ''; fill('#sip-eps', [], ''); return; }
-  const i = r.info;
-  $('#sip-info').textContent = `سرور SIP — تیل‌اسکیل ${i.ts_host}:${i.port_udp} (UDP) · عمومی ${i.pub_host || '—'}:${i.port_tls} (TLS) · RTP ${i.rtp}`;
-  fill('#sip-eps', r.endpoints.map((e) => el('div', { className: 'row' },
-    el('div', { className: 'm' }, el('div', { textContent: e.name + (e.name === i.gateway_user ? ' — دروازه سیم‌کارت' : e.base ? ' — پایه' : '') }), el('small', { textContent: e.state })),
-    el('span', { className: 'tag ' + (e.registered ? 'ok' : 'bad'), textContent: e.registered ? 'ثبت‌شده' : 'آفلاین' }),
-    e.base ? null : el('button', { className: 'd', textContent: 'حذف', on: run(async () => { if (confirm(`نقطهٔ «${e.name}» حذف شود؟`)) { await api('sip_remove', { name: e.name }); await sip(); } }) }))), 'نقطه‌ای تعریف نشده.');
+  const r = sipData = await api('sip');
+  $('#sip-off').hidden = !!r.configured; $('#sip-on').hidden = !r.configured;
+  if (!r.configured) return;
+  const phones = r.endpoints.filter((e) => e.kind === 'phone'), gw = phones.find((e) => e.name === r.default_out), i = r.info;
+  $('#gw-name').textContent = gw ? epName(gw) : 'انتخاب نشده';
+  $('#gw-sub').textContent = !gw ? '' : gw.registered ? 'وصل است؛ تماس کاربران از سیم‌کارت این گوشی گرفته می‌شود' : 'آفلاین است؛ تا وصل نشود تماس بیرونی برقرار نمی‌شود';
+  $('#gw-sel').replaceChildren(...(gw ? [] : [new Option('انتخاب کنید', '')]), ...phones.map((e) => new Option(epName(e) + (e.registered ? '' : ' (آفلاین)'), e.name)));
+  $('#gw-sel').value = gw ? gw.name : '';
+  $('#sip-count').textContent = `${num(r.endpoints.length - phones.length)} کاربر و ${num(phones.length)} گوشی`;
+  const route = (e) => e.route === 'none' ? 'فقط تماس داخلی' : 'خروجی: ' + (e.route ? epName(phones.find((p) => p.name === e.route) || { name: e.route }) : 'گوشی پیش‌فرض');
+  fill('#sip-eps', r.endpoints.map((e) => el('div', { className: 'row' + (e.name === editing ? ' sel' : '') }, tile(e.kind === 'phone' ? 'sim' : 'phone', e.kind === 'phone' ? 'ind' : ''),
+    el('div', { className: 'm' }, el('div', {}, el('b', { textContent: epName(e) }), ' ', el('small', {}, el('bdi', { textContent: e.label ? e.name : '' })), e.ext ? el('small', { textContent: ' · داخلی ' + num(e.ext) }) : null), el('small', { textContent: e.kind === 'phone' ? 'گوشی سیم‌کارت' : route(e) })),
+    e.busy ? tag('در مکالمه', 'am') : null, tag(e.registered ? 'ثبت‌شده' : 'آفلاین', e.registered ? 'ok' : ''),
+    el('button', { className: 'btn', title: 'ویرایش', ariaLabel: 'ویرایش ' + epName(e), on: () => { sipForm(e); $('#f-sip').scrollIntoView({ block: 'nearest' }); } }, icon('pen')))), 'هنوز کاربری ساخته نشده.');
+  const di = (t, v) => el('div', {}, el('dt', { textContent: t }), el('dd', {}, el('bdi', { textContent: v })));
+  $('#sip-info').replaceChildren(di('تیل‌اسکیل (UDP)', `${i.ts_host}:${i.port_udp}`), di('عمومی (TLS)', i.pub_host ? `${i.pub_host}:${i.port_tls}` : '—'), di('بازه RTP', i.rtp));
 }
+function sipForm(e) {
+  editing = e ? e.name : '';
+  const phones = sipData.endpoints.filter((x) => x.kind === 'phone' && x.name !== editing);
+  $('#sf-title').textContent = e ? 'ویرایش ' + epName(e) : 'افزودن کاربر یا گوشی';
+  $('#sf-sub').textContent = e && e.base ? 'نقطه پایه؛ نام و رمزش روی سرور تنظیم شده' : '';
+  $('#sf-kind').value = e ? e.kind : 'user'; $('#sf-kind').disabled = !!(e && e.base);
+  $('#sf-label').value = e ? e.label : ''; $('#sf-name').value = editing; $('#sf-name').disabled = !!e;
+  $('#sf-ext').value = e ? e.ext : ''; $('#sf-ext-l').hidden = !!(e && e.base);
+  $('#sf-pass').value = ''; $('#sf-pass-l').hidden = !!(e && e.base);
+  $('#sf-pass-h').textContent = e ? 'خالی بماند، رمز عوض نمی‌شود.' : 'خالی بگذارید تا سرور یک رمز قوی بسازد.';
+  $('#sf-route').replaceChildren(new Option('گوشی پیش‌فرض', ''), ...phones.map((p) => new Option(epName(p), p.name)), new Option('هیچ‌کدام (فقط تماس داخلی)', 'none'));
+  $('#sf-route').value = e ? e.route : '';
+  $('#sf-route-l').hidden = $('#sf-kind').value === 'phone';
+  $('#sf-save').textContent = e ? 'ذخیره تغییرات' : 'ساختن';
+  $('#sf-cancel').hidden = !e; $('#sf-del').hidden = !e || e.base;
+  for (const x of document.querySelectorAll('#sip-eps .row')) x.classList.toggle('sel', !!e && sipData.endpoints[[...x.parentNode.children].indexOf(x)].name === editing);
+}
+let madeUser = null;
+function made(r) {
+  const i = sipData.info, di = (t, v) => el('div', {}, el('dt', { textContent: t }), el('dd', {}, el('bdi', { textContent: v })));
+  const pub = !!i.pub_host && $('#made-tr').value === 'tls', host = pub ? i.pub_host : i.ts_host, port = pub ? i.port_tls : i.port_udp;
+  madeUser = r; $('#made-tr').disabled = !i.pub_host;
+  $('#made-title').textContent = `مشخصات «${r.name}»`;
+  $('#made-data').replaceChildren(di('سرور', host), di('پورت', `${port} (${pub ? 'TLS' : 'UDP'})`), di('نام کاربری', r.name), di('شماره داخلی', r.ext || '—'), di('رمز', r.password));
+  drawQr('#made-qr', 'nsms://s?h=' + encodeURIComponent(host) + '&p=' + port + (pub ? '&t=tls' : '') + '&u=' + encodeURIComponent(r.name) + '&w=' + encodeURIComponent(r.password) + (r.kind === 'phone' ? '&g=1' : ''));
+  $('#sip-made').hidden = false;
+}
+function unmade() { madeUser = null; $('#sip-made').hidden = true; $('#made-data').replaceChildren(); $('#made-qr').replaceChildren(); }
+$('#made-ok').addEventListener('click', unmade);
+$('#made-tr').addEventListener('change', () => { if (madeUser) made(madeUser); });
+$('#sip-new').addEventListener('click', () => { sipForm(null); $('#sf-label').focus(); });
+$('#sf-cancel').addEventListener('click', () => sipForm(null));
+$('#sf-kind').addEventListener('change', () => { $('#sf-route-l').hidden = $('#sf-kind').value === 'phone'; });
+$('#gw-sel').addEventListener('change', run(async () => { try { if ($('#gw-sel').value) { await api('sip_default', { name: $('#gw-sel').value }); say('گوشی خروجی پیش‌فرض عوض شد'); } } finally { await sip(); } }));
 $('#f-sip').addEventListener('submit', run(async () => {
-  await api('sip_add', { name: $('#sip-name').value.trim(), password: $('#sip-pass').value });
-  $('#sip-name').value = $('#sip-pass').value = ''; say('نقطه افزوده شد'); await sip();
+  const b = $('#sf-save'), kind = $('#sf-kind').value; b.disabled = true;
+  try {
+    const r = await api('sip_save', { create: !editing, name: $('#sf-name').value.trim(), label: $('#sf-label').value, kind, password: $('#sf-pass').value, ext: $('#sf-ext').value.trim(), route: kind === 'user' ? $('#sf-route').value : '' });
+    say('ذخیره شد'); await sip(); sipForm(null);
+    if (r.password) made({ ...r, kind }); else unmade();
+  } finally { b.disabled = false; }
+}));
+$('#sf-del').addEventListener('click', run(async () => {
+  if (!confirm(`«${editing}» حذف شود؟ دیگر نمی‌تواند وصل شود.`)) return;
+  await api('sip_remove', { name: editing }); say('حذف شد'); unmade(); await sip(); sipForm(null);
 }));
 async function load() {
   await overview();
   show(true);
-  for (const m of document.querySelectorAll('#app > main')) m.hidden = m.id !== 't-' + tab;
+  $('#title').textContent = TITLES[tab];
+  for (const m of document.querySelectorAll('.wrap > main')) m.hidden = m.id !== 't-' + tab;
   for (const b of document.querySelectorAll('#tabs button')) { b.classList.toggle('on', b.dataset.t === tab); b.setAttribute('aria-current', b.dataset.t === tab); }
-  await ({ home: async () => {}, msgs: () => messages(), send: jobs, api: inbox, sip, keys }[tab])();
+  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, keys, sec: async () => {} }[tab])();
 }
-$('#tabs').addEventListener('click', run(async (e) => { const t = e.target.dataset.t; if (t) { tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
+$('#tabs').addEventListener('click', run(async (e) => { const x = e.target.closest('[data-t]'), t = x && x.dataset.t; if (t) { unmade(); editing = ''; $('#sf-title').textContent = ''; tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
 $('#refresh').addEventListener('click', run(load));
 $('#logout').addEventListener('click', run(async () => { await api('logout'); location.reload(); }));
 $('#more').addEventListener('click', run(() => messages(true)));
@@ -209,37 +315,36 @@ $('#dev').addEventListener('change', run(() => messages()));
 let qt; $('#q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(run(() => messages()), 300); });
 $('#purge').addEventListener('click', run(async () => { if (confirm('همه پیامک‌های ذخیره‌شده روی سرور پاک شود؟')) { await api('purge'); say('پاک شد'); await load(); } }));
 $('#f-login').addEventListener('submit', async (e) => {
-  e.preventDefault(); $('#login-err').textContent = '';
+  e.preventDefault(); $('#login-err').hidden = true;
   try { await api('login', { password: $('#pw').value }); $('#pw').value = ''; await load(); }
-  catch (x) { $('#login-err').textContent = x.status === 401 ? 'رمز اشتباه است' : x.status === 429 ? 'تلاش زیاد؛ ۱۵ دقیقه دیگر امتحان کنید' : x.message; }
+  catch (x) { $('#login-err').hidden = false; $('#login-err').textContent = x.status === 401 ? 'رمز اشتباه است' : x.status === 429 ? 'تلاش زیاد؛ ۱۵ دقیقه دیگر امتحان کنید' : x.message; }
 });
 $('#f-send').addEventListener('submit', run(async () => {
   const digits = (s) => s.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s()-]/g, '');
   const [device, sub] = $('#s-line').value.split(':'), dest = digits($('#s-dest').value);
   if (!/^\+?[0-9]{3,15}$/.test(dest)) return say('شماره معتبر نیست');
-  const btn = $('#f-send button'); btn.disabled = true;
+  const btn = $('#f-send .btn'); btn.disabled = true;
   try { await api('send', { device, sub: Number(sub), dest, text: $('#s-text').value }); $('#s-text').value = ''; say('در صف ارسال قرار گرفت'); }
   finally { btn.disabled = false; }
-  for (let i = 0; i < 30 && tab === 'send' && await jobs(); i++) await new Promise((r) => setTimeout(r, 2000));
+  for (let i = 0; i < 30 && tab === 'msgs' && await jobs(); i++) await new Promise((r) => setTimeout(r, 2000));
 }));
-function keyQr(key) {
-  const box = $('#k-qr'); box.textContent = '';
-  if (!window.qrcode) return;
-  const svc = location.origin + location.pathname.replace(/\/admin\/?$/, '');
-  try {
-    const q = qrcode(0, 'M'); q.addData('nsms://p?u=' + encodeURIComponent(svc) + '&k=' + encodeURIComponent(key)); q.make();
-    const img = el('img', { alt: 'کد QR اتصال' }); img.src = q.createDataURL(5, 2); box.appendChild(img);
-  } catch (e) { /* ignore */ }
+function drawQr(sel, text) {
+  const box = $(sel); box.textContent = '';
+  try { const q = qrcode(0, 'M'); q.addData(text); q.make(); box.append(el('img', { alt: 'کد QR اتصال', src: q.createDataURL(5, 2) })); } catch (e) { /* بدون QR هم مشخصات دیده می‌شود */ }
 }
+const keyQr = (key) => drawQr('#k-qr', 'nsms://p?u=' + encodeURIComponent(location.origin + location.pathname.replace(/\/admin\/?$/, '')) + '&k=' + encodeURIComponent(key));
+for (const b of document.querySelectorAll('[data-eye]')) b.addEventListener('click', () => { const i = $('#' + b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; });
+$('#dir').addEventListener('click', run(async (e) => { const b = e.target.closest('button'); if (!b) return; dir = b.dataset.d; for (const x of $('#dir').children) x.classList.toggle('on', x === b); await messages(); }));
+$('#new').addEventListener('click', run(async () => { $('#compose').hidden = !$('#compose').hidden; if (!$('#compose').hidden) { $('#s-dest').focus(); await jobs(); } }));
 $('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value }); $('#k-name').value = ''; $('#k-val').textContent = r.key; keyQr(r.key); $('#newkey').hidden = false; await keys(); }));
 $('#f-pw').addEventListener('submit', run(async () => {
   const old = $('#pw-old').value, nw = $('#pw-new').value, nw2 = $('#pw-new2').value;
   if (nw !== nw2) throw new Error('رمز تازه و تکرارش یکی نیست');
   await api('change_password', { old, new: nw });
   $('#pw-old').value = $('#pw-new').value = $('#pw-new2').value = '';
-  say('رمز تازه ذخیره شد');
+  say('رمز تازه ذخیره شد؛ دوباره وارد شوید'); show(false);
 }));
-setInterval(() => { if (!document.hidden && !$('#app').hidden && tab === 'home') load().catch(() => {}); }, 15000);
+setInterval(() => { if (!document.hidden && !$('#app').hidden && (tab === 'home' || tab === 'sip')) load().catch(() => {}); }, 15000);
 load().catch(() => show(false));
 </script>
 </body>

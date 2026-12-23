@@ -593,7 +593,17 @@ public class MainActivity extends Activity {
         // ---- خط SIP (SipService)
 
         @JavascriptInterface
-        public void sipInfo(final int id) { resolve(id, SipService.info(MainActivity.this).toString()); }
+        public void sipInfo(final int id) { SimBridge.check(MainActivity.this); resolve(id, SipService.info(MainActivity.this).toString()); }
+
+        @JavascriptInterface
+        public void sipContacts(final int id) {
+            new Thread(new Runnable() { @Override public void run() { resolve(id, SipService.contacts(MainActivity.this)); } }, "sip-contacts").start();
+        }
+
+        @JavascriptInterface
+        public void bridgeSetup() {
+            runOnUiThread(new Runnable() { @Override public void run() { SelfAdb.setup(MainActivity.this); } });
+        }
 
         /** {enabled, host, port, user, pass}؛ رمز فقط در تنظیمات خصوصی اپ می‌ماند و به صفحه برنمی‌گردد */
         @JavascriptInterface

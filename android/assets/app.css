@@ -548,3 +548,12 @@ html.dark .msg.out.line-sim2 .bubble { background: #4338ca; }
 .cbtn--end { background: #e11d48; } .cbtn--end svg { transform: rotate(135deg); } .cbtn--ok { background: #059669; }
 .call--min { inset: auto 10px calc(var(--nav) + 10px); flex-direction: row; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 20px; background: #0f172a; box-shadow: var(--shadow-lg); }
 .call--min .cbtn { width: 46px; height: 46px; margin: 0; } .call__open { flex: 1; text-align: start; min-width: 0; } .call__open b, .call__open small { display: block; } .call__open small { color: #5eead4; }
+
+/* داخلی‌های SIP در شماره‌گیر */
+.dial-dir { display: flex; gap: 8px; padding: 10px 2px 2px; overflow-x: auto; scrollbar-width: none; }
+.dial-dir[hidden] { display: none; }
+.dc { flex: none; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); color: var(--text); font: inherit; font-size: 13.5px; }
+.dc:active { background: var(--surface-2); }
+.dc i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.dc.is-on i { background: #16a34a; }
+.dc small { color: var(--text-2); }
