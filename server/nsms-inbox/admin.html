@@ -68,7 +68,15 @@ code { background:var(--soft); padding:6px 10px; border-radius:8px; display:bloc
   <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود. آن را در «کلید سرویس» اپ وارد کنید:</p><code id="k-val"></code>
     <p class="dim">یا در اپ «گوشی دیگر ← اسکن QR» را بزنید و این کد را بخوانید تا آدرس سرور و کلید با هم تنظیم شوند:</p>
     <div id="k-qr" class="qr"></div></div></section>
-  <section class="card"><h2>کلیدها</h2><div id="keys"></div></section></main>
+  <section class="card"><h2>کلیدها</h2><div id="keys"></div></section>
+  <section class="card"><h2>تغییر رمز عبور پنل</h2>
+    <p class="dim">این پنل روی اینترنت باز است و می‌تواند پیامک‌ها را بخواند و بفرستد؛ رمزی طولانی و غیرقابل‌حدس بگذارید (حداقل ۸ نویسه، بدون فاصله). رمز ساده مثل ۱۲۳۴ پذیرفته نمی‌شود.</p>
+    <form id="f-pw">
+      <label>رمز فعلی<input id="pw-old" type="password" autocomplete="current-password" required></label>
+      <label>رمز تازه<input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>تکرار رمز تازه<input id="pw-new2" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="p">ذخیرهٔ رمز تازه</button>
+    </form></section></main>
 </div>
 <div id="msg" role="status" hidden></div>
 <script nonce="__NONCE__">__QRCODE_JS__</script>
@@ -202,6 +210,13 @@ function keyQr(key) {
   } catch (e) { /* ignore */ }
 }
 $('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value }); $('#k-name').value = ''; $('#k-val').textContent = r.key; keyQr(r.key); $('#newkey').hidden = false; await keys(); }));
+$('#f-pw').addEventListener('submit', run(async () => {
+  const old = $('#pw-old').value, nw = $('#pw-new').value, nw2 = $('#pw-new2').value;
+  if (nw !== nw2) throw new Error('رمز تازه و تکرارش یکی نیست');
+  await api('change_password', { old, new: nw });
+  $('#pw-old').value = $('#pw-new').value = $('#pw-new2').value = '';
+  say('رمز تازه ذخیره شد');
+}));
 setInterval(() => { if (!document.hidden && !$('#app').hidden && tab === 'home') load().catch(() => {}); }, 15000);
 load().catch(() => show(false));
 </script>

@@ -40,7 +40,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from nsms_admin import Admin
+from nsms_admin import Admin, MIN_PW
 from nsms_gateway import Gateway
 
 PANEL = "https://cp.navatel.ir"
@@ -279,9 +279,9 @@ def main():
     panel = Panel(user, pw, state_dir) if user else None
     gateway = Gateway(os.path.join(state_dir, "gateway.db"), int(os.environ.get("GW_KEEP_DAYS", "7")))
     admin_pw = os.environ.get("ADMIN_PASSWORD", "").strip()
-    if admin_pw and len(admin_pw) < 12:
-        raise SystemExit("ADMIN_PASSWORD is too short (use at least 12 characters)")
-    admin = Admin(admin_pw, gateway, panel, _clean_body) if admin_pw else None
+    if admin_pw and len(admin_pw) < MIN_PW:
+        raise SystemExit("ADMIN_PASSWORD is too short (use at least %d characters)" % MIN_PW)
+    admin = Admin(admin_pw, gateway, panel, _clean_body, os.environ.get("NSMS_ENV_FILE", "/etc/nsms-inbox.env")) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
     ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin)).serve_forever()

@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class GatewayService extends Service {
 
-    static final String CHANNEL = "gateway";
+    static final String CHANNEL = "sim_share";
     private static final int NOTE_ID = 4301;
     private static final Uri SMS_URI = Uri.parse("content://sms");
     static volatile String status = "";
@@ -146,11 +146,14 @@ public class GatewayService extends Service {
         Notification.Builder b = null;
         if (Build.VERSION.SDK_INT >= 26) {
             try {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                try { NotificationManager.class.getMethod("deleteNotificationChannel", String.class).invoke(nm, "gateway"); } catch (Exception ig2) { }
                 Class<?> chC = Class.forName("android.app.NotificationChannel");
                 Object ch = chC.getConstructor(String.class, CharSequence.class, int.class)
-                        .newInstance(CHANNEL, "اشتراک سیم‌کارت", 2 /* IMPORTANCE_LOW */);
-                NotificationManager.class.getMethod("createNotificationChannel", chC)
-                        .invoke(getSystemService(NOTIFICATION_SERVICE), ch);
+                        .newInstance(CHANNEL, "اشتراک سیم‌کارت (وضعیت سرویس)", 1 /* IMPORTANCE_MIN */);
+                try { chC.getMethod("setDescription", String.class)
+                        .invoke(ch, "اعلان همیشگی که نشان می‌دهد سرویس اشتراک روشن است؛ می‌توانید همین دسته را خاموش کنید."); } catch (Exception ig3) { }
+                NotificationManager.class.getMethod("createNotificationChannel", chC).invoke(nm, ch);
                 b = Notification.Builder.class.getConstructor(Context.class, String.class).newInstance(this, CHANNEL);
             } catch (Exception ignored) { }
         }
@@ -159,7 +162,7 @@ public class GatewayService extends Service {
                 .setContentTitle("سیم‌کارت‌های این گوشی به اشتراک گذاشته شده")
                 .setContentText("گوشی متصل می‌تواند با این گوشی پیامک بفرستد و بخواند")
                 .setOngoing(true)
-                .setPriority(Notification.PRIORITY_LOW)
+                .setPriority(Notification.PRIORITY_MIN)
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                         PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
                 .build();

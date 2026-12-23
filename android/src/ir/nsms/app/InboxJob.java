@@ -195,7 +195,7 @@ public class InboxJob extends JobService {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             Class<?> chC = Class.forName("android.app.NotificationChannel");
             Object ch = chC.getConstructor(String.class, CharSequence.class, int.class)
-                    .newInstance(CHANNEL, "پیامک‌های خط API", 4 /* IMPORTANCE_HIGH */);
+                    .newInstance(CHANNEL, "پیامک‌ها", 4 /* IMPORTANCE_HIGH */);
             NotificationManager.class.getMethod("createNotificationChannel", chC).invoke(nm, ch);
         } catch (Exception ignored) { }
     }

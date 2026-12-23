@@ -21,13 +21,15 @@ SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
 MAX_BODY = 64 * 1024
+MIN_PW = 8                              # کمینهٔ طول رمز پنل
 COOKIE = "nsms_admin"
 log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, clean_body):
+    def __init__(self, password, gateway, panel, clean_body, env_file=None):
         self.password, self.gw, self.panel, self.clean_body = password.encode(), gateway, panel, clean_body
+        self.env_file = env_file or os.environ.get("NSMS_ENV_FILE", "/etc/nsms-inbox.env")
         self.started = time.time()
         self.lock = threading.Lock()
         self.sessions = {}      # sha256(token) -> expiry
@@ -192,6 +194,44 @@ class Admin:
     def op_key_revoke(self, b):
         self._rows("DELETE FROM keys WHERE id=?", (int(b["id"]),))
         return {"ok": True}
+
+    def op_change_password(self, b):
+        old, new = str(b.get("old") or ""), str(b.get("new") or "")
+        if not hmac.compare_digest(old.encode(), self.password):
+            raise ValueError("رمز فعلی نادرست است")
+        if not MIN_PW <= len(new) <= 128:
+            raise ValueError("رمز تازه باید بین %d تا ۱۲۸ نویسه باشد" % MIN_PW)
+        if any(c.isspace() for c in new) or any(c in new for c in "\"'\n\r"):
+            raise ValueError("رمز نباید فاصله یا گیومه داشته باشد")
+        if hmac.compare_digest(new.encode(), self.password):
+            raise ValueError("رمز تازه با رمز فعلی یکی است")
+        self._write_env_password(new)
+        with self.lock:
+            self.password = new.encode()
+        log.info("admin password changed")
+        return {"ok": True}
+
+    def _write_env_password(self, new):
+        """ADMIN_PASSWORD را در فایل env بازنویسی می‌کند تا پس از ری‌استارت هم بماند."""
+        path = self.env_file
+        try:
+            lines, found = [], False
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    for line in f.read().splitlines():
+                        if line.startswith("ADMIN_PASSWORD="):
+                            lines.append("ADMIN_PASSWORD=" + new); found = True
+                        else:
+                            lines.append(line)
+            if not found:
+                lines.append("ADMIN_PASSWORD=" + new)
+            tmp = path + ".new"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except OSError:
+            raise ValueError("ذخیرهٔ رمز روی سرور ممکن نشد (دسترسی فایل)")
 
     def op_inbox(self, b):
         if not self.panel:
