@@ -31,7 +31,7 @@ import java.security.SecureRandom;
  * کمک‌کننده پل سیم‌کارت. با کاربر shell (از راه adb، نگاه کنید به tools/bridge.sh) اجرا می‌شود، چون صدای تماس سیم‌کارت
  * به اپ معمولی داده نمی‌شود. فقط روی 127.0.0.1 گوش می‌دهد و توکن تصادفی‌اش را با broadcast محافظت‌شده به خود اپ می‌دهد.
  *
- * هر اتصال: «توکن\n» و بعد یکی از: state (بیشترین حالت تماس)، hangup، audio (سپس PCM16LE مونو ۸kHz در دو جهت).
+ * هر اتصال: «توکن\n» و بعد یکی از: state (بیشترین حالت تماس)، ring (سیم و شماره تماس ورودی)، answer، hangup، report، audio (سپس PCM16LE مونو ۸kHz در دو جهت).
  */
 @TargetApi(31)
 public final class ShellBridge {
@@ -84,7 +84,11 @@ public final class ShellBridge {
         if (!MessageDigest.isEqual(line(in).getBytes("US-ASCII"), token)) return;
         String cmd = line(in);
         if ("state".equals(cmd)) out.write((callState() + "\n").getBytes());
-        else if ("hangup".equals(cmd)) {
+        else if ("ring".equals(cmd)) out.write((ringing() + "\n").getBytes("UTF-8"));
+        else if ("answer".equals(cmd)) {
+            if ("5".equals(callState())) exec("input", "keyevent", "KEYCODE_CALL");
+            out.write("ok\n".getBytes());
+        } else if ("hangup".equals(cmd)) {
             // فقط وقتی تماسی هست؛ بدون تماس این کلید صفحه را خاموش می‌کند
             if (!"0".equals(callState())) exec("input", "keyevent", "KEYCODE_ENDCALL");
             out.write("ok\n".getBytes());
@@ -109,6 +113,24 @@ public final class ShellBridge {
         }
         p.waitFor();
         return !"0".equals(fg) ? fg : !"0".equals(ring) ? ring : bg;
+    }
+
+    /** «سیم شماره» برای تماس در حال زنگ، شماره پنهان = «سیم -»، بی‌زنگ = «-» */
+    private static String ringing() throws Exception {
+        java.lang.Process p = new ProcessBuilder("dumpsys", "telephony.registry").redirectErrorStream(true).start();
+        BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+        int phone = 0;
+        String[] num = new String[4];
+        boolean[] ring = new boolean[4];
+        for (String l; (l = r.readLine()) != null; ) {
+            l = l.trim();
+            if (l.matches("Phone Id=[0-3]")) phone = l.charAt(9) - '0';
+            else if (l.matches("mCallState=1")) ring[phone] = true;
+            else if (l.startsWith("mCallIncomingNumber=")) num[phone] = l.substring(20).replaceAll("[^+0-9]", "");
+        }
+        p.waitFor();
+        for (int i = 0; i < 4; i++) if (ring[i]) return (i + 1) + " " + (num[i] == null || num[i].isEmpty() ? "-" : num[i]);
+        return "-";
     }
 
     private static void exec(String... c) throws Exception {

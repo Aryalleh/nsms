@@ -67,6 +67,7 @@ code{background:var(--soft);padding:8px 12px;border-radius:10px;display:block;di
 .lg{display:inline-block;width:10px;height:10px;border-radius:9px;background:#14b8a6;margin-inline:10px 5px}.lg.o{background:#6366f1}
 #login{min-height:100vh;display:grid;place-items:center;align-content:center;gap:24px}#login .card{width:min(420px,100%);border-radius:24px;padding:32px}#login .top{text-align:center}#login .logo{width:64px;height:64px;margin:0 auto 8px;border-radius:18px}#login .logo .ic{width:32px;height:32px}
 #msg{position:fixed;bottom:20px;inset-inline:16px;margin:auto;max-width:440px;width:fit-content;background:var(--text);color:var(--bg);padding:10px 18px;border-radius:12px;z-index:9}
+fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;margin:0;display:grid;gap:8px;min-width:0}legend{padding:0 6px;font-size:13px;color:var(--dim)}fieldset[hidden],.stack[hidden],.pick[hidden]{display:none}.stack{display:grid;gap:14px}.pick{display:grid;gap:4px;max-height:190px;overflow:auto}label.ck{display:flex;align-items:center;gap:8px;min-height:36px}label.ck input{width:18px;height:18px;flex:none;margin:0}
 @media(max-width:980px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){#app{display:block}#side{width:auto;height:auto;position:static;border:0}.srv,#tabs p{display:none}#tabs{flex-direction:row;padding:8px 12px;border-bottom:1px solid var(--line)}#tabs button{white-space:nowrap}header{padding:0 16px}main{padding:16px;gap:16px}.row{flex-wrap:wrap;padding:12px 16px}.col,.two,.half{gap:16px}}
 </style>
@@ -78,7 +79,7 @@ code{background:var(--soft);padding:8px 12px;border-radius:10px;display:block;di
 <p class="note">پس از ۵ تلاش ناموفق، ورود از این نشانی برای ۱۵ دقیقه بسته می‌شود.</p></form><p class="tag bad" id="login-err" role="alert" hidden></p></section></main>
 <div id="app" hidden>
 <aside id="side"><div class="brand"><span class="logo"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg></span><div><b dir="ltr">nsms</b><small>پنل مدیریت</small></div></div>
-<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
+<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="api"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>خط API نواتل</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
 <div class="srv"><b>سرور روشن است</b><div class="dim" id="uptime"></div></div></aside>
 <div class="wrap"><header><h1 id="title"></h1><button class="btn" id="refresh">تازه‌سازی</button><button class="btn" id="logout">خروج</button></header>
 
@@ -88,27 +89,46 @@ code{background:var(--soft);padding:8px 12px;border-radius:10px;display:block;di
 
 <main id="t-msgs"><section class="card"><div class="tools"><input id="q" type="search" placeholder="جستجو در متن یا شماره…" aria-label="جستجو"><select id="dev" aria-label="گوشی"></select>
 <div class="seg" id="dir"><button data-d="" class="on">همه</button><button data-d="in">دریافتی</button><button data-d="out">ارسالی</button><button data-d="api">خط API</button></div><button class="btn p" id="new"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>پیام جدید</button></div></section>
-<div class="two" id="compose" hidden><section class="card"><form id="f-send"><h2>ارسال پیامک با گوشی</h2><label>سیم‌کارت<select id="s-line" required></select></label><label>شماره<input id="s-dest" inputmode="tel" dir="ltr" required placeholder="09121234567"></label><label>متن<textarea id="s-text" rows="3" maxlength="2000" required></textarea></label><button class="btn p">ارسال</button></form></section>
+<div class="two" id="compose" hidden><section class="card"><form id="f-send"><h2>ارسال پیامک</h2><label>خط<select id="s-line" required></select></label><label>شماره<input id="s-dest" inputmode="tel" dir="ltr" required placeholder="09121234567"></label><label>متن<textarea id="s-text" rows="3" maxlength="2000" required></textarea></label><button class="btn p">ارسال</button></form></section>
 <section class="card flush"><div class="hd"><h2>آخرین ارسال‌ها</h2></div><div id="jobs"></div></section></div>
 <section class="card flush"><div id="messages"></div><button class="btn w" id="more" hidden>بیشتر</button></section></main>
 
 <main id="t-sip"><section class="card" id="sip-off" hidden>دروازه SIP روی این سرور پیکربندی نشده است.</section>
 <div class="two" id="sip-on"><div class="col">
-<section class="hero"><span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-sim"/></svg></span><div class="m"><small>گوشی خروجی پیش‌فرض</small><b id="gw-name"></b><small id="gw-sub"></small></div><label>تغییر گوشی<select id="gw-sel"></select></label></section>
-<section class="card flush"><div class="hd"><div><h2>کاربران VoIP و گوشی‌ها</h2><small id="sip-count"></small></div><button class="btn p" id="sip-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>افزودن</button></div><div id="sip-eps"></div></section>
+<section class="hero"><span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-sim"/></svg></span><div class="m"><small>خط خروجی پیش‌فرض</small><b id="gw-name"></b><small id="gw-sub"></small></div></section>
+<section class="card"><form id="f-def"><div><h2>مسیرهای پیش‌فرض</h2><small>برای هر کاربر یا خطی که مسیر جدا ندارد.</small></div>
+<fieldset id="def-out"><legend>تماس بیرونی، به ترتیب</legend></fieldset><fieldset id="def-in"><legend>تماس ورودی به چه کسی زنگ بخورد</legend></fieldset><button class="btn p">ذخیره مسیرها</button></form></section>
+<section class="card flush"><div class="hd"><div><h2>کاربران، گوشی‌ها و ارائه‌دهندگان</h2><small id="sip-count"></small></div><button class="btn p" id="sip-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>افزودن</button></div><div id="sip-eps"></div></section>
 <section class="card"><div class="hd"><h2>اطلاعات سرور</h2></div><dl id="sip-info"></dl></section></div>
-<div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۰ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
+<div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۳ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
 <section class="card"><form id="f-sip"><div><h2 id="sf-title"></h2><small id="sf-sub"></small></div>
-<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="phone">گوشی سیم‌کارت (خروجی تماس)</option></select></label>
+<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="phone">گوشی سیم‌کارت (تماس ورودی و خروجی)</option><option value="trunk">ارائه‌دهنده SIP دلخواه (ترانک)</option></select></label>
 <label>نام نمایشی<input id="sf-label" maxlength="40" placeholder="مثلاً لپ‌تاپ"></label>
 <label>نام کاربری<input id="sf-name" dir="ltr" maxlength="30" required autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9_\-]+" title="حروف کوچک انگلیسی، عدد، - و _" placeholder="laptop"></label>
 <label id="sf-ext-l">شماره داخلی<input id="sf-ext" dir="ltr" inputmode="numeric" maxlength="3" pattern="2[0-9][1-9]|2[1-9]0" title="از 201 تا 299" placeholder="201"><small>۲۰۱ تا ۲۹۹؛ خالی بگذارید تا خودکار داده شود.</small></label>
 <label id="sf-pass-l">رمز عبور<span class="pw"><input id="sf-pass" type="password" dir="ltr" autocomplete="new-password" maxlength="64"><button type="button" data-eye="sf-pass" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span><small id="sf-pass-h"></small></label>
-<label id="sf-route-l">تماس با شماره‌ها از<select id="sf-route"></select><small>تماس کاربران با نام کاربری همدیگر همیشه باز است.</small></label>
+<div id="sf-trunk" class="stack"><label>نشانی سرور ارائه‌دهنده<input id="tr-host" dir="ltr" maxlength="100" autocapitalize="none" autocomplete="off" placeholder="sip.example.com"></label>
+<label>راه اتصال<select id="tr-transport"><option value="udp">UDP</option><option value="tls">TLS (رمزنگاری‌شده)</option></select></label>
+<label>پورت<input id="tr-port" dir="ltr" inputmode="numeric" maxlength="5" pattern="[0-9]*" placeholder="5060"></label>
+<label>نام کاربری نزد ارائه‌دهنده<input id="tr-user" dir="ltr" maxlength="64" autocapitalize="none" autocomplete="off"></label>
+<label>شماره‌ای که مخاطب می‌بیند<input id="tr-caller" dir="ltr" maxlength="64" autocomplete="off"><small>خالی یعنی همان نام کاربری.</small></label>
+<label class="ck"><input type="checkbox" id="tr-register">ثبت‌نام نزد ارائه‌دهنده (برای تماس ورودی معمولاً لازم است)</label></div>
+<fieldset id="sf-out"><legend>تماس با شماره‌ها از، به ترتیب</legend></fieldset>
+<fieldset id="sf-in"><legend>تماس ورودی این خط به چه کسی زنگ بخورد</legend></fieldset>
+<fieldset id="sf-in1"><legend>تماس ورودی سیم ۱</legend></fieldset><fieldset id="sf-in2"><legend>تماس ورودی سیم ۲</legend></fieldset>
 <button class="btn p" id="sf-save"></button><button class="btn" type="button" id="sf-cancel" hidden>انصراف</button><button class="btn d" type="button" id="sf-del" hidden>حذف این نقطه</button></form></section></div></div></main>
 
+<main id="t-api"><section class="card flush"><div id="api-state"></div></section>
+<div class="half"><section class="card flush"><div class="hd"><div><h2>کدام گوشی‌ها اجازه دارند</h2><small>هر کلید یک گوشی است. گوشی مجاز همه پیامک‌های این خط را می‌بیند و می‌تواند با آن بفرستد.</small></div></div><div id="api-keys"></div></section>
+<section class="card"><form id="f-api"><div><h2>تنظیمات ارسال</h2><small>این‌ها فقط روی سرور می‌مانند و به هیچ گوشی‌ای فرستاده نمی‌شوند.</small></div>
+<label>کلید API نواتل<span class="pw"><input id="a-key" type="password" dir="ltr" autocomplete="new-password" maxlength="500"><button type="button" data-eye="a-key" aria-label="نمایش کلید"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span><small id="a-key-h"></small></label>
+<label class="ck"><input type="checkbox" id="a-bearer">پیشوند Bearer (فقط اگر نواتل خطای احراز هویت داد)</label>
+<label>شماره فرستنده (خط پنل)<input id="a-src" dir="ltr" inputmode="numeric" maxlength="20" required placeholder="982182800000"></label>
+<label>شناسه قالب<input id="a-template" dir="ltr" inputmode="numeric" maxlength="12" required placeholder="9999"><small>قالبی که متنش فقط <bdi>#text#</bdi> باشد.</small></label>
+<label>نام متغیر متن<input id="a-param" dir="ltr" maxlength="40" placeholder="text" autocomplete="off"></label><button class="btn p">ذخیره</button></form></section></div></main>
+
 <main id="t-keys"><section class="card"><div class="hd"><div><h2>کلیدهای API</h2><small>برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا بتوانید فقط همان را باطل کنید.</small></div></div>
-<form id="f-key" class="tools"><input id="k-name" maxlength="60" required placeholder="نام کلید، مثلاً گوشی خانه" aria-label="نام کلید"><button class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>ساخت کلید</button></form>
+<form id="f-key" class="tools"><input id="k-name" maxlength="60" required placeholder="نام کلید، مثلاً گوشی خانه" aria-label="نام کلید"><label class="ck"><input type="checkbox" id="k-api">اجازه خط API</label><button class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>ساخت کلید</button></form>
 <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود:</p><code id="k-val"></code><p class="dim">یا در اپ «دستگاه‌ها ← اسکن QR» را بزنید و این کد را بخوانید:</p><div id="k-qr" class="qr"></div></div></section>
 <section class="card flush"><div id="keys"></div></section><section class="card flush"><div class="hd"><h2>دستگاه‌های متصل</h2></div><div id="devices"></div></section></main>
 
@@ -147,7 +167,7 @@ const run = (fn) => async (e) => { if (e && e.preventDefault) e.preventDefault()
 function fill(sel, items, empty) { $(sel).replaceChildren(...(items.length ? items : [el('p', { className: 'empty', textContent: empty })])); }
 
 let ov = { devices: [] }, tab = 'home', offset = 0, dir = '', sipData = null, editing = '';
-const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
+const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', api: 'خط API نواتل', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
 const icon = (n) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
 const tile = (n, c) => el('span', { className: 'tile ' + (c || '') }, icon(n));
 const tag = (t, c) => el('span', { className: 'tag ' + (c || ''), textContent: t });
@@ -176,7 +196,7 @@ async function overview() {
   }));
   const svc = (i, t, s, l, c) => el('div', { className: 'row' }, tile(i), el('div', { className: 'm' }, el('div', { textContent: t }), el('small', { textContent: s })), tag(l, c));
   const live = n.configured && exp && exp * 1000 > Date.now();
-  $('#services').replaceChildren(svc('msg', 'خط API نواتل', !n.configured ? 'ورود روی سرور تنظیم نشده' : exp ? 'توکن تا ' + when(exp * 1000) : 'هنوز وارد نشده', !n.configured ? 'خاموش' : live ? 'متصل' : 'نیاز به ورود', !n.configured ? '' : live ? 'ok' : 'am'),
+  $('#services').replaceChildren(svc('msg', 'دریافت خط API نواتل', !n.configured ? 'ورود روی سرور تنظیم نشده' : exp ? 'توکن تا ' + when(exp * 1000) : 'هنوز وارد نشده', !n.configured ? 'خاموش' : live ? 'متصل' : 'نیاز به ورود', !n.configured ? '' : live ? 'ok' : 'am'),
     svc('device', 'رله پیامک گوشی‌ها', `${num(on)} گوشی آنلاین`, 'فعال', 'ok'));
   if (tab === 'home') api('sip').then((r) => {
     if (!r.configured) return;
@@ -195,11 +215,11 @@ async function overview() {
   const cur = $('#dev').value, line = $('#s-line').value;
   $('#dev').replaceChildren(new Option('همه گوشی‌ها', ''), ...ov.devices.map((d) => new Option(d.name, d.id)));
   $('#dev').value = cur;
-  $('#s-line').replaceChildren(...ov.devices.flatMap((d) => d.sims.map((s) => new Option(`${d.name}، ${simName(d.id, s.subId)}${d.online ? '' : ' (آفلاین)'}`, d.id + ':' + s.subId))));
+  $('#s-line').replaceChildren(...(n.line.ready ? [new Option('خط API نواتل', 'api')] : []), ...ov.devices.flatMap((d) => d.sims.map((s) => new Option(`${d.name}، ${simName(d.id, s.subId)}${d.online ? '' : ' (آفلاین)'}`, d.id + ':' + s.subId))));
   if (line) $('#s-line').value = line;
 }
 async function messages(more) {
-  if (dir === 'api') { $('#more').hidden = true; return inbox(); }
+  if (dir === 'api') return apiMessages(more);
   offset = more ? offset + 50 : 0;
   const r = await api('messages', { q: $('#q').value.trim(), device: $('#dev').value, dir, offset });
   const rows = r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
@@ -222,50 +242,122 @@ async function jobs() {
 async function keys() {
   const r = await api('keys');
   fill('#keys', [el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', { textContent: 'کلید اصلی (APP_KEY)' }), el('small', { textContent: 'در /etc/nsms-inbox.env روی سرور؛ فقط از همان‌جا عوض می‌شود' })))]
-    .concat(r.keys.map((k) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', { textContent: k.name }), el('small', { textContent: `ساخت ${when(k.created * 1000)}، آخرین استفاده ${when((k.used || 0) * 1000)}` })),
+    .concat(r.keys.filter((k) => k.id).map((k) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', { textContent: k.name }), el('small', { textContent: `ساخت ${when(k.created * 1000)}، آخرین استفاده ${when((k.used || 0) * 1000)}` })),
+      k.api ? tag('خط API', 'ind') : null,
       el('button', { className: 'btn d', textContent: 'باطل کردن', on: run(async () => { if (confirm(`کلید «${k.name}» باطل شود؟`)) { await api('key_revoke', { id: k.id }); await keys(); } }) })))), '');
 }
-async function inbox() {
-  if (!ov.navatel.configured) return fill('#messages', [], 'ورود نواتل روی این سرور تنظیم نشده.');
-  fill('#messages', [], 'در حال دریافت…');
-  try {
-    const r = await api('inbox');
-    fill('#messages', r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
-      el('div', {}, el('bdi', { textContent: m.addr || '' }), ' ', el('small', { textContent: when(Date.parse(m.time)) })), el('div', { className: 'body', dir: 'auto', textContent: m.body || '' })))), 'پیامکی نیست.');
-  } catch (e) { fill('#messages', [], e.message); }
+const API_STATES = { received: ['دریافت', 'acc'], sent: ['ارسال شد', 'ok'], sending: ['در حال ارسال', ''], failed: ['ناموفق', 'bad'], unknown: ['نامشخص', 'am'] };
+let apiTry = {};
+async function apiMessages(more) {
+  offset = more ? offset + 50 : 0;
+  const r = await api('api_messages', { q: $('#q').value.trim(), offset });
+  const rows = r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
+    el('div', {}, el('bdi', { textContent: m.addr }), ' ', el('small', { textContent: when(m.ts) + (m.by ? '، از ' + m.by : '') })),
+    el('div', { className: 'body', dir: 'auto', textContent: m.body }), m.error ? el('small', { textContent: m.error }) : null), tag(...API_STATES[m.state])));
+  if (more) $('#messages').append(...rows); else fill('#messages', rows, 'پیامکی در خط API نیست.');
+  $('#more').hidden = !r.more;
 }
+async function apiPage(form) {
+  const r = await api('api'), c = r.config, i = r.info;
+  const row = (t, s, l, k) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', { textContent: t }), el('small', { textContent: s })), tag(l, k));
+  $('#api-state').replaceChildren(
+    row('ارسال', i.ready ? `از شماره ${c.src}` : 'کلید، شماره فرستنده و شناسه قالب را وارد کنید.', i.ready ? 'آماده' : 'تنظیم نشده', i.ready ? 'ok' : 'am'),
+    row('دریافت', !i.receive ? 'نام کاربری و رمز پنل نواتل در /etc/nsms-inbox.env روی سرور نیست.' : !c.src ? 'بعد از وارد کردن شماره فرستنده شروع می‌شود.' : i.error || (i.fetched ? 'آخرین دریافت ' + when(i.fetched * 1000) : 'در حال اولین دریافت…'),
+      !i.receive ? 'خاموش' : i.error ? 'خطا' : i.fetched && c.src ? 'فعال' : 'منتظر', !i.receive || i.error ? 'bad' : i.fetched && c.src ? 'ok' : 'am'));
+  $('#api-keys').replaceChildren(...r.keys.map((k) => {
+    const box = el('input', { type: 'checkbox', checked: !!k.api });
+    box.addEventListener('change', run(async () => { box.disabled = true; try { await api('key_api', { id: k.id, on: box.checked }); say(box.checked ? 'اجازه داده شد' : 'اجازه گرفته شد'); } finally { await apiPage(); } }));
+    return el('label', { className: 'row ck' }, box, el('span', { className: 'm' }, el('div', { textContent: k.name }),
+      el('small', { textContent: k.phones.length ? 'گوشی: ' + k.phones.join('، ') : 'هنوز گوشی‌ای با این کلید دیده نشده' })));
+  }));
+  $('#a-key-h').textContent = c.has_key ? 'ذخیره شده است؛ خالی بماند، عوض نمی‌شود.' : 'از پنل نواتل، بخش ویژه برنامه‌نویسان.';
+  if (form) { $('#a-key').value = ''; $('#a-bearer').checked = c.bearer; $('#a-src').value = c.src; $('#a-template').value = c.template; $('#a-param').value = c.param; }
+}
+$('#f-api').addEventListener('submit', run(async () => {
+  const btn = $('#f-api .btn'); btn.disabled = true;
+  try { await api('api_save', { key: $('#a-key').value, bearer: $('#a-bearer').checked, src: $('#a-src').value, template: $('#a-template').value, param: $('#a-param').value }); }
+  finally { btn.disabled = false; }
+  say('ذخیره شد'); await apiPage(true);
+}));
 const epName = (e) => e.label || e.name;
+// ---- خط‌ها و مسیرها
+function lineName(v) {
+  const [n, sim] = v.split('.'), e = sipData.endpoints.find((x) => x.name === n);
+  return (e ? epName(e) : n) + (sim ? ' · سیم ' + num(sim) : '');
+}
+function lineList(me) {
+  return sipData.endpoints.filter((e) => e.kind !== 'user' && e.name !== me)
+    .flatMap((e) => e.kind === 'phone' ? [e.name, e.name + '.1', e.name + '.2'] : [e.name]).map((v) => [v, lineName(v) + (sipData.endpoints.find((e) => e.name === v.split('.')[0]).registered ? '' : ' (آفلاین)')]);
+}
+// خط‌های خروجی به ترتیب؛ special گزینه‌های ویژه خط اول است
+function routePick(box, value, me, special) {
+  const cur = value && value !== 'none' ? value.split(',') : [], lines = lineList(me), n = Math.max(3, cur.length);
+  const sels = Array.from({ length: n }, (_, k) => {
+    const s = el('select', { ariaLabel: 'خط ' + num(k + 1) }, ...(k ? [new Option('اگر نشد: هیچ‌کدام', '')] : special ? [new Option('مسیر پیش‌فرض', ''), new Option('هیچ‌کدام (فقط تماس داخلی)', 'none')] : [new Option('انتخاب کنید', '')]),
+      ...lines.map(([v, t]) => new Option(k ? 'اگر نشد: ' + t : t, v)));
+    s.value = k ? cur[k] || '' : value === 'none' ? 'none' : cur[0] || '';
+    return s;
+  });
+  const sync = () => sels.slice(1).forEach((s) => { s.hidden = !sels[0].value || sels[0].value === 'none'; });
+  sels[0].addEventListener('change', sync); sync();
+  box.querySelectorAll('select').forEach((x) => x.remove()); box.append(...sels);
+}
+const routeOf = (box) => { const v = [...box.querySelectorAll('select')].map((s) => s.value); return !v[0] || v[0] === 'none' ? v[0] : [...new Set(v.filter(Boolean))].join(','); };
+// مقصد تماس ورودی: پیش‌فرض، همه، هیچ‌کس یا چند کاربر
+function targetPick(box, value, inherit) {
+  const list = value && value !== 'all' && value !== 'none', on = list ? value.split(',') : [];
+  const s = el('select', { ariaLabel: 'مقصد تماس ورودی' }, ...(inherit ? [new Option(inherit, '')] : []), new Option('همه کاربران', 'all'), new Option('کاربران انتخاب‌شده', 'list'), new Option('هیچ‌کس (فقط خود گوشی زنگ بخورد)', 'none'));
+  const pick = el('div', { className: 'pick' }, ...sipData.endpoints.filter((e) => e.kind === 'user').map((e) => el('label', { className: 'ck' }, el('input', { type: 'checkbox', value: e.name, checked: on.includes(e.name) }), epName(e))));
+  s.value = list ? 'list' : value || (inherit ? '' : 'all'); pick.hidden = s.value !== 'list';
+  s.addEventListener('change', () => { pick.hidden = s.value !== 'list'; });
+  box.querySelectorAll('select,.pick').forEach((x) => x.remove()); box.append(s, pick);
+}
+function targetOf(box) {
+  const v = box.querySelector('select').value;
+  if (v !== 'list') return v;
+  const l = [...box.querySelectorAll('input:checked')].map((x) => x.value);
+  if (!l.length) throw new Error('دست‌کم یک کاربر برای تماس ورودی انتخاب کنید');
+  return l.join(',');
+}
+function kindUi() {
+  const k = $('#sf-kind').value, base = sipData.endpoints.some((e) => e.name === editing && e.base);
+  $('#sf-trunk').hidden = k !== 'trunk'; $('#sf-out').hidden = k === 'trunk';
+  $('#sf-in').hidden = k === 'user'; $('#sf-in1').hidden = $('#sf-in2').hidden = k !== 'phone';
+  $('#sf-ext-l').hidden = k === 'trunk' || base; $('#tr-host').required = k === 'trunk';
+  $('#sf-pass-h').textContent = editing ? 'خالی بماند، رمز عوض نمی‌شود.' : k === 'trunk' ? 'رمزی که ارائه‌دهنده به شما داده است.' : 'خالی بگذارید تا سرور یک رمز قوی بسازد.';
+}
 async function sip() {
   const r = sipData = await api('sip');
   $('#sip-off').hidden = !!r.configured; $('#sip-on').hidden = !r.configured;
   if (!r.configured) return;
-  const phones = r.endpoints.filter((e) => e.kind === 'phone'), gw = phones.find((e) => e.name === r.default_out), i = r.info;
-  $('#gw-name').textContent = gw ? epName(gw) : 'انتخاب نشده';
-  $('#gw-sub').textContent = !gw ? '' : gw.registered ? 'وصل است؛ تماس کاربران از سیم‌کارت این گوشی گرفته می‌شود' : 'آفلاین است؛ تا وصل نشود تماس بیرونی برقرار نمی‌شود';
-  $('#gw-sel').replaceChildren(...(gw ? [] : [new Option('انتخاب کنید', '')]), ...phones.map((e) => new Option(epName(e) + (e.registered ? '' : ' (آفلاین)'), e.name)));
-  $('#gw-sel').value = gw ? gw.name : '';
-  $('#sip-count').textContent = `${num(r.endpoints.length - phones.length)} کاربر و ${num(phones.length)} گوشی`;
-  const route = (e) => e.route === 'none' ? 'فقط تماس داخلی' : 'خروجی: ' + (e.route ? epName(phones.find((p) => p.name === e.route) || { name: e.route }) : 'گوشی پیش‌فرض');
-  fill('#sip-eps', r.endpoints.map((e) => el('div', { className: 'row' + (e.name === editing ? ' sel' : '') }, tile(e.kind === 'phone' ? 'sim' : 'phone', e.kind === 'phone' ? 'ind' : ''),
-    el('div', { className: 'm' }, el('div', {}, el('b', { textContent: epName(e) }), ' ', el('small', {}, el('bdi', { textContent: e.label ? e.name : '' })), e.ext ? el('small', { textContent: ' · داخلی ' + num(e.ext) }) : null), el('small', { textContent: e.kind === 'phone' ? 'گوشی سیم‌کارت' : route(e) })),
-    e.busy ? tag('در مکالمه', 'am') : null, tag(e.registered ? 'ثبت‌شده' : 'آفلاین', e.registered ? 'ok' : ''),
+  const phones = r.endpoints.filter((e) => e.kind === 'phone'), trunks = r.endpoints.filter((e) => e.kind === 'trunk'), i = r.info;
+  const first = r.default_out.split(',')[0], dl = r.endpoints.find((e) => e.name === first.split('.')[0]);
+  $('#gw-name').textContent = dl ? lineName(first) : 'انتخاب نشده';
+  $('#gw-sub').textContent = !dl ? '' : dl.registered ? 'وصل است' : 'آفلاین است؛ اگر خط بعدی نباشد تماس بیرونی برقرار نمی‌شود';
+  if (!$('#f-def').contains(document.activeElement)) { routePick($('#def-out'), r.default_out); targetPick($('#def-in'), r.default_in); }
+  $('#sip-count').textContent = `${num(r.endpoints.length - phones.length - trunks.length)} کاربر، ${num(phones.length)} گوشی، ${num(trunks.length)} ارائه‌دهنده`;
+  const route = (e) => e.route === 'none' ? 'فقط تماس داخلی' : 'خروجی: ' + (e.route ? e.route.split(',').map(lineName).join(' ← ') : 'پیش‌فرض');
+  const about = (e) => e.kind === 'trunk' ? 'ارائه‌دهنده SIP · ' + e.trunk.host : e.kind === 'phone' ? 'گوشی سیم‌کارت' : route(e);
+  fill('#sip-eps', r.endpoints.map((e) => el('div', { className: 'row' + (e.name === editing ? ' sel' : '') }, tile(e.kind === 'phone' ? 'sim' : e.kind === 'trunk' ? 'tower' : 'phone', e.kind === 'user' ? '' : 'ind'),
+    el('div', { className: 'm' }, el('div', {}, el('b', { textContent: epName(e) }), ' ', el('small', {}, el('bdi', { textContent: e.label ? e.name : '' })), e.ext ? el('small', { textContent: ' · داخلی ' + num(e.ext) }) : null), el('small', { textContent: about(e) })),
+    e.busy ? tag('در مکالمه', 'am') : null, tag(e.registered ? (e.kind === 'trunk' ? 'وصل' : 'ثبت‌شده') : 'آفلاین', e.registered ? 'ok' : ''),
     el('button', { className: 'btn', title: 'ویرایش', ariaLabel: 'ویرایش ' + epName(e), on: () => { sipForm(e); $('#f-sip').scrollIntoView({ block: 'nearest' }); } }, icon('pen')))), 'هنوز کاربری ساخته نشده.');
   const di = (t, v) => el('div', {}, el('dt', { textContent: t }), el('dd', {}, el('bdi', { textContent: v })));
   $('#sip-info').replaceChildren(di('تیل‌اسکیل (UDP)', `${i.ts_host}:${i.port_udp}`), di('عمومی (TLS)', i.pub_host ? `${i.pub_host}:${i.port_tls}` : '—'), di('بازه RTP', i.rtp));
 }
 function sipForm(e) {
   editing = e ? e.name : '';
-  const phones = sipData.endpoints.filter((x) => x.kind === 'phone' && x.name !== editing);
   $('#sf-title').textContent = e ? 'ویرایش ' + epName(e) : 'افزودن کاربر یا گوشی';
   $('#sf-sub').textContent = e && e.base ? 'نقطه پایه؛ نام و رمزش روی سرور تنظیم شده' : '';
-  $('#sf-kind').value = e ? e.kind : 'user'; $('#sf-kind').disabled = !!(e && e.base);
+  $('#sf-kind').value = e ? e.kind : 'user'; $('#sf-kind').disabled = !!(e && (e.base || e.kind === 'trunk'));
   $('#sf-label').value = e ? e.label : ''; $('#sf-name').value = editing; $('#sf-name').disabled = !!e;
-  $('#sf-ext').value = e ? e.ext : ''; $('#sf-ext-l').hidden = !!(e && e.base);
+  $('#sf-ext').value = e ? e.ext : ''; 
   $('#sf-pass').value = ''; $('#sf-pass-l').hidden = !!(e && e.base);
-  $('#sf-pass-h').textContent = e ? 'خالی بماند، رمز عوض نمی‌شود.' : 'خالی بگذارید تا سرور یک رمز قوی بسازد.';
-  $('#sf-route').replaceChildren(new Option('گوشی پیش‌فرض', ''), ...phones.map((p) => new Option(epName(p), p.name)), new Option('هیچ‌کدام (فقط تماس داخلی)', 'none'));
-  $('#sf-route').value = e ? e.route : '';
-  $('#sf-route-l').hidden = $('#sf-kind').value === 'phone';
+  const t = (e && e.trunk) || { transport: 'udp', register: true }, inb = (e && e.inbound) || {};
+  $('#tr-host').value = t.host || ''; $('#tr-port').value = t.port || ''; $('#tr-transport').value = t.transport; $('#tr-user').value = t.user || ''; $('#tr-caller').value = t.caller || ''; $('#tr-register').checked = !!t.register;
+  routePick($('#sf-out'), e ? e.route : '', editing, true);
+  targetPick($('#sf-in'), inb[''], 'پیش‌فرض'); targetPick($('#sf-in1'), inb['1'], 'مثل خود گوشی'); targetPick($('#sf-in2'), inb['2'], 'مثل خود گوشی');
+  kindUi();
   $('#sf-save').textContent = e ? 'ذخیره تغییرات' : 'ساختن';
   $('#sf-cancel').hidden = !e; $('#sf-del').hidden = !e || e.base;
   for (const x of document.querySelectorAll('#sip-eps .row')) x.classList.toggle('sel', !!e && sipData.endpoints[[...x.parentNode.children].indexOf(x)].name === editing);
@@ -285,12 +377,15 @@ $('#made-ok').addEventListener('click', unmade);
 $('#made-tr').addEventListener('change', () => { if (madeUser) made(madeUser); });
 $('#sip-new').addEventListener('click', () => { sipForm(null); $('#sf-label').focus(); });
 $('#sf-cancel').addEventListener('click', () => sipForm(null));
-$('#sf-kind').addEventListener('change', () => { $('#sf-route-l').hidden = $('#sf-kind').value === 'phone'; });
-$('#gw-sel').addEventListener('change', run(async () => { try { if ($('#gw-sel').value) { await api('sip_default', { name: $('#gw-sel').value }); say('گوشی خروجی پیش‌فرض عوض شد'); } } finally { await sip(); } }));
+$('#sf-kind').addEventListener('change', kindUi);
+$('#tr-transport').addEventListener('change', () => { const p = $('#tr-port'), tls = $('#tr-transport').value === 'tls'; p.placeholder = tls ? '5061' : '5060'; if (p.value === (tls ? '5060' : '5061')) p.value = ''; });
+$('#f-def').addEventListener('submit', run(async () => { await api('sip_default', { out: routeOf($('#def-out')), in: targetOf($('#def-in')) }); say('مسیرهای پیش‌فرض ذخیره شد'); document.activeElement.blur(); await sip(); }));
 $('#f-sip').addEventListener('submit', run(async () => {
   const b = $('#sf-save'), kind = $('#sf-kind').value; b.disabled = true;
   try {
-    const r = await api('sip_save', { create: !editing, name: $('#sf-name').value.trim(), label: $('#sf-label').value, kind, password: $('#sf-pass').value, ext: $('#sf-ext').value.trim(), route: kind === 'user' ? $('#sf-route').value : '' });
+    const r = await api('sip_save', { create: !editing, name: $('#sf-name').value.trim(), label: $('#sf-label').value, kind, password: $('#sf-pass').value, ext: $('#sf-ext').value.trim(), route: kind === 'trunk' ? '' : routeOf($('#sf-out')),
+      inbound: kind === 'user' ? {} : { '': targetOf($('#sf-in')), ...(kind === 'phone' ? { 1: targetOf($('#sf-in1')), 2: targetOf($('#sf-in2')) } : {}) },
+      trunk: kind !== 'trunk' ? null : { host: $('#tr-host').value, port: $('#tr-port').value, transport: $('#tr-transport').value, user: $('#tr-user').value, caller: $('#tr-caller').value, register: $('#tr-register').checked } });
     say('ذخیره شد'); await sip(); sipForm(null);
     if (r.password) made({ ...r, kind }); else unmade();
   } finally { b.disabled = false; }
@@ -305,7 +400,7 @@ async function load() {
   $('#title').textContent = TITLES[tab];
   for (const m of document.querySelectorAll('.wrap > main')) m.hidden = m.id !== 't-' + tab;
   for (const b of document.querySelectorAll('#tabs button')) { b.classList.toggle('on', b.dataset.t === tab); b.setAttribute('aria-current', b.dataset.t === tab); }
-  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, keys, sec: async () => {} }[tab])();
+  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, api: () => apiPage(true), keys, sec: async () => {} }[tab])();
 }
 $('#tabs').addEventListener('click', run(async (e) => { const x = e.target.closest('[data-t]'), t = x && x.dataset.t; if (t) { unmade(); editing = ''; $('#sf-title').textContent = ''; tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
 $('#refresh').addEventListener('click', run(load));
@@ -321,9 +416,22 @@ $('#f-login').addEventListener('submit', async (e) => {
 });
 $('#f-send').addEventListener('submit', run(async () => {
   const digits = (s) => s.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s()-]/g, '');
-  const [device, sub] = $('#s-line').value.split(':'), dest = digits($('#s-dest').value);
+  const line = $('#s-line').value, [device, sub] = line.split(':'), dest = digits($('#s-dest').value);
   if (!/^\+?[0-9]{3,15}$/.test(dest)) return say('شماره معتبر نیست');
   const btn = $('#f-send .btn'); btn.disabled = true;
+  if (line === 'api') {
+    // تا وقتی متن و شماره عوض نشده، تلاش دوباره همان شناسه را دارد و دو بار ارسال نمی‌شود
+    const what = dest + '\n' + $('#s-text').value;
+    if (apiTry.what !== what) apiTry = { what, id: 'p' + [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('') };
+    try {
+      const r = await api('api_send', { id: apiTry.id, dest, text: $('#s-text').value });
+      apiTry = {};
+      if (r.state === 'sent') $('#s-text').value = '';
+      say(r.state === 'sent' ? 'ارسال شد' : r.error || API_STATES[r.state][0]);
+    } finally { btn.disabled = false; }
+    if (dir === 'api') await messages();
+    return;
+  }
   try { await api('send', { device, sub: Number(sub), dest, text: $('#s-text').value }); $('#s-text').value = ''; say('در صف ارسال قرار گرفت'); }
   finally { btn.disabled = false; }
   for (let i = 0; i < 30 && tab === 'msgs' && await jobs(); i++) await new Promise((r) => setTimeout(r, 2000));
@@ -336,7 +444,7 @@ const keyQr = (key) => drawQr('#k-qr', 'nsms://p?u=' + encodeURIComponent(locati
 for (const b of document.querySelectorAll('[data-eye]')) b.addEventListener('click', () => { const i = $('#' + b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; });
 $('#dir').addEventListener('click', run(async (e) => { const b = e.target.closest('button'); if (!b) return; dir = b.dataset.d; for (const x of $('#dir').children) x.classList.toggle('on', x === b); await messages(); }));
 $('#new').addEventListener('click', run(async () => { $('#compose').hidden = !$('#compose').hidden; if (!$('#compose').hidden) { $('#s-dest').focus(); await jobs(); } }));
-$('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value }); $('#k-name').value = ''; $('#k-val').textContent = r.key; keyQr(r.key); $('#newkey').hidden = false; await keys(); }));
+$('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value, api: $('#k-api').checked }); $('#k-name').value = ''; $('#k-api').checked = false; $('#k-val').textContent = r.key; keyQr(r.key); $('#newkey').hidden = false; await keys(); }));
 $('#f-pw').addEventListener('submit', run(async () => {
   const old = $('#pw-old').value, nw = $('#pw-new').value, nw2 = $('#pw-new2').value;
   if (nw !== nw2) throw new Error('رمز تازه و تکرارش یکی نیست');

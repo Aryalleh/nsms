@@ -15,13 +15,19 @@ import java.net.Socket;
 
 import ir.nsms.app.sip.AudioIo;
 
-/** یک تماس SIP → سیم‌کارت: شماره را می‌گیرد، پاسخ طرف مقابل را تشخیص می‌دهد و صدا را از ShellBridge رد می‌کند. */
+/**
+ * یک تماس بین SIP و سیم‌کارت؛ صدا از ShellBridge رد می‌شود.
+ * خروجی: شماره را می‌گیرد و پاسخ طرف مقابل را تشخیص می‌دهد.
+ * ورودی: کاربران VoIP را زنگ می‌زند و تا یکی جواب نداده به تماس سیم دست نمی‌زند؛ صاحب گوشی هم می‌تواند خودش جواب بدهد.
+ */
 final class SimBridge {
     interface Callback {
         /** طرف مقابل جواب داد */
         void answered();
         /** تماس سیم‌کارت برقرار نشد یا تمام شد؛ code کد پاسخ SIP پیش از جواب است */
         void ended(int code);
+        /** تماس ورودی سیم؛ dest مقصد روی سرور است */
+        void ring(String dest, String number);
     }
 
     /** آیا کمک‌کننده در حال اجراست؛ با check تازه می‌شود */
@@ -31,9 +37,14 @@ final class SimBridge {
     private final String number;
     private final int sub;
     private final Callback cb;
-    private volatile boolean canceled;
+    private volatile boolean canceled, sipUp;
+    final boolean inbound;
+    /** باز شدن یعنی تماس سیم‌کارت برقرار است و صدا می‌تواند شروع شود */
+    private final java.util.concurrent.CountDownLatch live = new java.util.concurrent.CountDownLatch(1);
 
-    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; }
+    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; inbound = false; }
+
+    SimBridge(Context c, Callback cb) { ctx = c.getApplicationContext(); number = ""; sub = -1; this.cb = cb; inbound = true; }
 
     static void check(final Context c) {
         new Thread(new Runnable() {
@@ -87,12 +98,56 @@ final class SimBridge {
     void start() {
         new Thread(new Runnable() {
             @Override
-            public void run() { synchronized (BUSY) { SimBridge.this.run(); } }
+            public void run() { synchronized (BUSY) { if (inbound) runIn(); else SimBridge.this.run(); } }
         }, "sim-bridge").start();
     }
 
     /** سمت SIP قطع شد: تماس سیم‌کارت هم قطع شود */
     void cancel() { canceled = true; }
+
+    /** کاربر VoIP جواب داد */
+    void sipAnswered() { sipUp = true; }
+
+    private void runIn() {
+        boolean taken = false;
+        long asked = 0;
+        int code = 480;
+        try {
+            String r = "-";
+            for (int i = 0; i < 4 && (r.equals("-") || r.endsWith(" -")); i++) {     // شماره کمی دیرتر از زنگ می‌رسد
+                if (i > 0) Thread.sleep(300);
+                r = ask(ctx, "ring");
+            }
+            if (canceled || !r.matches("[1-4] (-|\\+?[0-9]{1,20})")) return;
+            String num = r.substring(2);
+            cb.ring("in" + r.charAt(0) + "_" + (num.equals("-") ? "0" : num), num.equals("-") ? "" : num);
+            int errors = 0;
+            while (!canceled) {
+                Thread.sleep(taken ? 700 : 300);
+                int st;
+                try { st = state(ctx); errors = 0; } catch (IOException e) { if (++errors > 3) return; continue; }
+                if (st == 0) { taken = false; return; }                 // تماس‌گیرنده قطع کرد
+                if (st == 5 && sipUp) {
+                    if (asked != 0 && System.nanoTime() - asked > 6000000000L) return;
+                    ask(ctx, "answer");
+                    if (asked == 0) asked = System.nanoTime();
+                } else if (st == 1 && !taken) {
+                    if (asked == 0) return;                             // صاحب گوشی خودش جواب داد
+                    taken = true;
+                    live.countDown();
+                }
+            }
+        } catch (IOException e) { helper = false; SipService.notifyUi();
+        } catch (InterruptedException ignored) {
+        } finally {
+            if (taken || canceled && asked != 0) hangup();      // شاید پاسخ هنوز در راه باشد
+            cb.ended(code);
+            if (live.getCount() == 0) {
+                try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
+                saveReport(ctx);
+            }
+        }
+    }
 
     private void run() {
         int code = 480;
@@ -111,7 +166,7 @@ final class SimBridge {
                 try { st = state(ctx); errors = 0; } catch (IOException e) { if (++errors > 3) { code = 503; return; } continue; }
                 long sec = (System.nanoTime() - t0) / 1000000000L;
                 if (st != 0) seen = true;
-                if (st == 1 && !answered) { answered = true; cb.answered(); }
+                if (st == 1 && !answered) { answered = true; live.countDown(); cb.answered(); }
                 if (st == 0 && seen) { dialed = false; return; }
                 if (!seen && sec > 15) { code = 503; return; }
                 if (!answered && sec > 85) return;
@@ -144,15 +199,17 @@ final class SimBridge {
     /** صدای تماس سیم‌کارت برای RtpSession */
     static final class Audio implements AudioIo {
         private final Context c;
+        private final SimBridge b;
         private volatile Socket s;
         private InputStream in;
         private OutputStream out;
         private final byte[] rb = new byte[4096];
 
-        Audio(Context c) { this.c = c; }
+        Audio(Context c, SimBridge b) { this.c = c; this.b = b; }
 
         @Override
         public void open() throws Exception {
+            if (!b.live.await(9, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("SIM call not up");
             Socket k = SimBridge.open(c, "audio");
             in = k.getInputStream();
             String r = line(in);

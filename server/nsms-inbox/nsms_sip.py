@@ -8,6 +8,7 @@
 می‌نویسد). کاربران و گوشی‌ها در pjsip_wizard.conf مدیریت می‌شوند؛ gateway/test پایه‌اند.
 """
 import hmac
+import json
 import re
 import secrets
 import select
@@ -91,7 +92,9 @@ class Sip:
     هر نقطه یک بخش [name] از نوع wizard در pjsip_wizard.conf است؛ Asterisk از روی آن endpoint و aor هم‌نام
     می‌سازد (نام aor باید با نام کاربری یکی باشد وگرنه REGISTER رد می‌شود). نام نمایشی و نوع در پایگاه nsms است و
     مسیر خروجی هر کاربر در AstDB تا dialplan آن را بخواند:
-        nsms-user/<name> = user|phone     nsms-out/<user> = <phone>|none     nsms/default-out = <phone>
+        nsms-user/<name> = user|phone|trunk
+        nsms-out/<name>  = none یا فهرست خط‌ها به ترتیب؛ هر خط: <phone>، <phone>.<سیم ۱|۲> یا <trunk>
+        nsms-in/<خط>     = all|none یا فهرست کاربران          nsms/default-out، nsms/default-in، nsms/all-users
         nsms-ext/<201..299> = <name>      nsms-extof/<name> = <شماره داخلی>
     """
 
@@ -101,6 +104,8 @@ class Sip:
         self.fails = {}
         if rows:
             rows("CREATE TABLE IF NOT EXISTS sip_users(name TEXT PRIMARY KEY, label TEXT, kind TEXT, created REAL)")
+            if "cfg" not in {c["name"] for c in rows("PRAGMA table_info(sip_users)")}:
+                rows("ALTER TABLE sip_users ADD COLUMN cfg TEXT")      # تنظیمات ترانک، بدون رمز
 
     # ---- AstDB
 
@@ -121,7 +126,7 @@ class Sip:
     def password(self, name):
         """رمز فعلی کاربر از خود Asterisk؛ فقط برای مقایسه"""
         out = self.ami._run({"Action": "GetConfig", "Filename": MANAGED_FILE, "Category": name})
-        m = re.search(r"(?m)^Line-\d+-\d+: inbound_auth/password=(.*?)\r?$", out)
+        m = re.search(r"(?m)^Line-\d+-\d+: (?:in|out)bound_auth/password=(.*?)\r?$", out)
         return m.group(1) if m else ""
 
     # ---- داخلی‌ها
@@ -131,8 +136,9 @@ class Sip:
         with self.lock:
             by = self._db("nsms-ext")
             cur = {n: e for e, n in by.items() if e in EXTS}
+            trunks = {n for n, k in self._db("nsms-user").items() if k == "trunk"}
             for n in sorted(names):
-                if n not in cur and n not in BASE:
+                if n not in cur and n not in BASE and n not in trunks:
                     e = next((x for x in EXTS if x not in by), None)
                     if not e:
                         break
@@ -154,13 +160,13 @@ class Sip:
             if len(self.fails.get(ip, ())) >= 10:
                 return None
         ok = isinstance(user, str) and isinstance(password, str) and NAME_RE.fullmatch(user) and user not in BASE
-        real = self.password(user) if ok else ""
+        real = self.password(user) if ok and self._db("nsms-user").get(user) != "trunk" else ""
         if not real or not hmac.compare_digest(real.encode(), password.encode()):
             with self.lock:
                 self.fails.setdefault(ip, []).append(now)
             return None
         return [{"ext": e["ext"], "name": e["name"], "label": e["label"], "online": e["registered"], "me": e["name"] == user}
-                for e in self.endpoints() if e["ext"]]
+                for e in self.endpoints() if e["ext"] and e["kind"] != "trunk"]
 
     # ---- خواندن
 
@@ -175,9 +181,10 @@ class Sip:
         return eps
 
     def endpoints(self):
-        live, out = self._live(), self._db("nsms-out")
-        meta = {r["name"]: r for r in self.rows("SELECT name,label,kind FROM sip_users")} if self.rows else {}
+        live, out, inb = self._live(), self._db("nsms-out"), self._db("nsms-in")
+        meta = {r["name"]: r for r in self.rows("SELECT name,label,kind,cfg FROM sip_users")} if self.rows else {}
         exts = self._exts(live)
+        regs = self._regs() if any(m["kind"] == "trunk" for m in meta.values()) else {}
         res = []
         for name, state in live.items():
             m = meta.get(name, {})
@@ -190,12 +197,30 @@ class Sip:
                 "registered": "Unavailable" not in state and "Invalid" not in state,
                 "busy": "In use" in state and "Not in use" not in state,
                 "route": out.get(name, ""),
+                "inbound": {k: inb.get(name + ("." + k if k else ""), "") for k in ("", "1", "2")},
                 "base": name in BASE,
             })
+            if m.get("kind") == "trunk":
+                res[-1]["trunk"] = c = json.loads(m.get("cfg") or "{}")
+                if c.get("register"):
+                    res[-1]["state"] = regs.get(name, "")
+                    res[-1]["registered"] = regs.get(name) == "Registered"
         return sorted(res, key=lambda e: (e["kind"] != "phone", e["name"]))
+
+    def _regs(self):
+        """{trunk: وضعیت ثبت‌نام نزد ارائه‌دهنده}"""
+        out = {}
+        for ln in self.ami.command("pjsip show registrations").splitlines():
+            m = re.match(r"\s*(\S+?)-reg-\d+/\S+\s+\S+\s+(\w+)", ln)
+            if m:
+                out[m.group(1)] = m.group(2)
+        return out
 
     def default_out(self):
         return self._db("nsms").get("default-out", self.info.get("gateway_user") or "gateway")
+
+    def default_in(self):
+        return self._db("nsms").get("default-in", "all")
 
     # ---- نوشتن
 
@@ -206,10 +231,94 @@ class Sip:
             raise SipError("نام کاربری نامعتبر است (حروف کوچک انگلیسی، عدد، - و _؛ ۲ تا ۳۰ نویسه)")
         return name
 
-    def _phones(self, eps):
-        return {e["name"] for e in eps if e["kind"] == "phone"}
+    @staticmethod
+    def _lines(route, eps, me=""):
+        """فهرست خط‌های خروجی را بررسی و یکدست می‌کند؛ "" یعنی پیش‌فرض"""
+        route = str(route or "").strip()
+        if route in ("", "none"):
+            return route
+        kinds, res = {e["name"]: e["kind"] for e in eps}, []
+        for x in route.split(","):
+            n, dot, sim = x.partition(".")
+            if n == me or kinds.get(n) not in ("phone", "trunk") or dot and (sim not in ("1", "2") or kinds[n] != "phone"):
+                raise SipError("خط خروجی پیدا نشد: " + x[:40])
+            if x not in res:
+                res.append(x)
+        if len(res) > 5:
+            raise SipError("حداکثر ۵ خط خروجی")
+        return ",".join(res)
 
-    def save(self, name, label="", kind="user", password="", route="", create=False, ext=""):
+    @staticmethod
+    def _targets(val, eps):
+        val = str(val or "").strip()
+        if val in ("", "all", "none"):
+            return val
+        users, res = {e["name"] for e in eps if e["kind"] == "user"}, list(dict.fromkeys(val.split(",")))
+        if not set(res) <= users:
+            raise SipError("کاربر مقصد تماس ورودی پیدا نشد")
+        if len(",".join(res)) > 240:
+            raise SipError("تعداد کاربران زیاد است؛ «همه کاربران» را انتخاب کنید")
+        return ",".join(res)
+
+    def _put_in(self, name, kind, inbound):
+        for k in ("", "1", "2"):
+            key, v = name + ("." + k if k else ""), inbound.get(k, "") if kind != "user" and (not k or kind == "phone") else ""
+            if v:
+                self._put("nsms-in", key, v)
+            else:
+                self._drop("nsms-in", key)
+
+    def _sync_users(self):
+        """فهرست «همه کاربران» برای dialplan"""
+        names = [n for n, k in sorted(self._db("nsms-user").items()) if k == "user"]
+        while len(",".join(names)) > 240:       # حد مقدار AstDB
+            names.pop()
+        if names:
+            self._put("nsms", "all-users", ",".join(names))
+        else:
+            self._drop("nsms", "all-users")
+
+    @staticmethod
+    def _trunk(t):
+        t = t if isinstance(t, dict) else {}
+        c = {k: str(t.get(k) or "").strip() for k in ("host", "user", "caller", "transport")}
+        try:
+            c["port"] = int(t.get("port") or (5061 if c["transport"] == "tls" else 5060))
+        except (TypeError, ValueError):
+            c["port"] = 0
+        c["register"] = bool(t.get("register"))
+        if not re.fullmatch(r"(?=.*[A-Za-z0-9])[A-Za-z0-9]([A-Za-z0-9.-]{0,98}[A-Za-z0-9])?", c["host"]) or not 0 < c["port"] < 65536:
+            raise SipError("نشانی یا پورت ارائه‌دهنده نامعتبر است")
+        if c["transport"] not in ("udp", "tls"):
+            raise SipError("راه اتصال نامعتبر است")
+        if any(not re.fullmatch(r"[A-Za-z0-9+_.@-]{0,64}", c[k]) for k in ("user", "caller")):
+            raise SipError("نام کاربری یا شماره نمایش نامعتبر است")
+        if c["register"] and not c["user"]:
+            raise SipError("برای ثبت‌نام، نام کاربری لازم است")
+        return c
+
+    def _write_trunk(self, name, c, password, create):
+        host, tls = "%s:%d" % (c["host"], c["port"]), c["transport"] == "tls"
+        kv = [("type", "wizard"), ("transport", "transport-tls" if tls else "transport-trunk-udp"), ("remote_hosts", host),
+              ("sends_auth", "yes" if c["user"] else "no"), ("sends_registrations", "yes" if c["register"] else "no"),
+              ("endpoint/context", "from-trunk"), ("endpoint/disallow", "all"), ("endpoint/allow", "alaw,ulaw"),
+              ("endpoint/direct_media", "no"), ("endpoint/rtp_symmetric", "yes"), ("endpoint/force_rport", "yes"),
+              ("endpoint/from_domain", c["host"]), ("aor/qualify_frequency", "60")]
+        if c["caller"] or c["user"]:
+            kv.append(("endpoint/from_user", c["caller"] or c["user"]))
+        if c["user"]:
+            kv += [("outbound_auth/username", c["user"]), ("outbound_auth/password", password)]
+        if c["register"]:
+            kv += [("registration/retry_interval", "30"), ("registration/forbidden_retry_interval", "300"), ("registration/expiration", "300"),
+                   ("registration/line", "yes"), ("registration/endpoint", name), ("registration/contact_user", c["user"].split("@")[0])]
+        if tls:
+            kv += [("endpoint/media_encryption", "sdes"), ("endpoint/media_encryption_optimistic", "yes")]
+            t = ";transport=tls"      # خود Asterisk هنگام نوشتن فایل ; را escape می‌کند
+            kv += [("contact_pattern", "sip:${REMOTE_HOST}" + t), ("server_uri_pattern", "sip:${REMOTE_HOST}" + t)]
+        acts = [] if create else [("DelCat", name, None, None)]
+        self.ami.update_config(MANAGED_FILE, acts + [("NewCat", name, None, None)] + [("Append", name, k, v) for k, v in kv])
+
+    def save(self, name, label="", kind="user", password="", route="", create=False, ext="", inbound=None, trunk=None):
         """ساخت یا ویرایش؛ هنگام ساخت، رمزِ خالی یعنی خود سرور رمز قوی بسازد. رمز فقط همین‌جا برگردانده می‌شود."""
         name = self._name(name)
         label = " ".join(str(label or "").split())[:40]
@@ -217,9 +326,12 @@ class Sip:
         ext = str(ext or "").strip()
         if ext and ext not in EXTS:
             raise SipError("شماره داخلی باید از ۲۰۱ تا ۲۹۹ باشد")
-        if kind not in ("user", "phone"):
+        if kind not in ("user", "phone", "trunk"):
             raise SipError("نوع نامعتبر است")
-        if password and not re.fullmatch(r"[!-~]{10,64}", password) or any(c in password for c in "\"';\\"):
+        inbound = inbound if isinstance(inbound, dict) else {}
+        cfg = self._trunk(trunk) if kind == "trunk" else None
+        # رمز ترانک را ارائه‌دهنده تعیین می‌کند، پس حداقل طول ندارد
+        if password and not re.fullmatch(r"[!-~]{%d,64}" % (1 if cfg else 10), password) or any(c in password for c in "\"';\\"):
             raise SipError("رمز باید ۱۰ تا ۶۴ نویسه انگلیسی و بدون فاصله، گیومه، ; یا \\ باشد")
         with self.lock:
             eps = {e["name"]: e for e in self.endpoints()}
@@ -228,8 +340,10 @@ class Sip:
                 raise SipError("این نام کاربری از قبل هست")
             if not create and not old:
                 raise SipError("این نقطه پیدا نشد")
-            if route and route != "none" and route not in self._phones(eps.values()):
-                raise SipError("گوشی خروجی پیدا نشد")
+            if old and "trunk" in (old["kind"], kind) and old["kind"] != kind:
+                raise SipError("نوع ارائه‌دهنده را نمی‌توان عوض کرد؛ حذف کنید و دوباره بسازید")
+            route = self._lines(route, eps.values(), name) if kind != "trunk" else ""
+            inbound = {k: self._targets(inbound.get(k), eps.values()) for k in ("", "1", "2")}
             by = self._db("nsms-ext")
             if ext and by.get(ext, name) != name:
                 raise SipError("این شماره داخلی مال «%s» است" % by[ext])
@@ -237,24 +351,35 @@ class Sip:
                 if password or kind != old["kind"]:
                     raise SipError("رمز و نوع نقطه‌های پایه فقط روی سرور عوض می‌شود")
             else:
-                if create and not password:
+                if cfg:
+                    if cfg["user"] and not password:
+                        password = "" if create or not old["trunk"].get("user") else self.password(name)
+                        if not password:
+                            raise SipError("رمز ارائه‌دهنده را وارد کنید")
+                elif create and not password:
                     password = secrets.token_urlsafe(15)
                 if old and old["kind"] == "phone" and kind == "user":
                     self._check_unused(name, eps.values())
-                self._write(name, kind, password, create)
+                if cfg:
+                    self._write_trunk(name, cfg, password, create)
+                    password = ""
+                else:
+                    self._write(name, kind, password, create)
             if self.rows:
-                self.rows("INSERT INTO sip_users(name,label,kind,created) VALUES(?,?,?,?) "
-                          "ON CONFLICT(name) DO UPDATE SET label=excluded.label, kind=excluded.kind",
-                          (name, label, kind, time.time()))
+                self.rows("INSERT INTO sip_users(name,label,kind,created,cfg) VALUES(?,?,?,?,?) "
+                          "ON CONFLICT(name) DO UPDATE SET label=excluded.label, kind=excluded.kind, cfg=excluded.cfg",
+                          (name, label, kind, time.time(), json.dumps(cfg) if cfg else None))
             self._put("nsms-user", name, kind)
-            if name not in BASE:
+            self._put_in(name, kind, inbound)
+            self._sync_users()
+            if name not in BASE and not cfg:
                 had = next((e for e, n in by.items() if n == name), "")
                 ext = ext or had
                 if ext:
                     self._set_ext(name, ext, had)
                 else:
                     ext = self._exts([name]).get(name, "")
-            if route and kind == "user":
+            if route:
                 self._put("nsms-out", name, route)
             else:
                 self._drop("nsms-out", name)
@@ -279,18 +404,23 @@ class Sip:
         self.ami.update_config(MANAGED_FILE, acts)
 
     def _check_unused(self, name, eps):
-        if name == self.default_out():
-            raise SipError("این گوشی خروجی پیش‌فرض است؛ اول گوشی دیگری را پیش‌فرض کنید")
-        users = [e["name"] for e in eps if e["route"] == name]
+        uses = lambda route: name in [x.split(".")[0] for x in route.split(",")]
+        if uses(self.default_out()):
+            raise SipError("این خط خروجی پیش‌فرض است؛ اول خط دیگری را پیش‌فرض کنید")
+        users = [e["name"] for e in eps if uses(e["route"])]
         if users:
-            raise SipError("این گوشی خروجیِ این کاربران است: " + "، ".join(users))
+            raise SipError("این خط خروجیِ این کاربران است: " + "، ".join(users))
 
-    def set_default(self, name):
-        name = self._name(name)
+    def set_default(self, out, inb=None):
         with self.lock:
-            if name not in self._phones(self.endpoints()):
-                raise SipError("گوشی خروجی پیدا نشد")
-            self._put("nsms", "default-out", name)
+            eps = self.endpoints()
+            out = self._lines(out, eps)
+            if out in ("", "none"):
+                raise SipError("دست‌کم یک خط خروجی انتخاب کنید")
+            inb = self._targets(inb, eps) if inb is not None else None
+            self._put("nsms", "default-out", out)
+            if inb:
+                self._put("nsms", "default-in", inb)
 
     def remove(self, name):
         name = self._name(name)
@@ -301,6 +431,12 @@ class Sip:
             self.ami.update_config(MANAGED_FILE, [("DelCat", name, None, None)])
             self._drop("nsms-user", name)
             self._drop("nsms-out", name)
+            self._put_in(name, "user", {})
+            self._sync_users()
+            lists = [("nsms-in", k, v) for k, v in self._db("nsms-in").items()] + [("nsms", "default-in", self.default_in())]
+            for fam, k, v in lists:                      # کاربر حذف‌شده از فهرست زنگ خوردن هم برود
+                if name in v.split(","):
+                    self._put(fam, k, ",".join(x for x in v.split(",") if x != name) or "none")
             for e, n in self._db("nsms-ext").items():
                 if n == name:
                     self._drop("nsms-ext", e)

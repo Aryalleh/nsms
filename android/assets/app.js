@@ -23,19 +23,6 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5z"/></svg>',
 };
 
-const API_CODES = {
-  200: 'موفق',
-  1000: 'گیرنده‌ای وجود ندارد یا همه گیرنده‌ها مسدود شده‌اند',
-  1001: 'موجودی پنل کافی نیست',
-  1002: 'شماره مقصد معتبر نیست',
-  1003: 'فرمت فایل اشتباه است',
-  1005: 'تعداد پیامک‌ها به این شماره از سقف مجاز در ساعت بیشتر شده',
-  1006: 'قبلاً برای این شماره کد یکبار مصرف ارسال شده',
-  1007: 'قالب پیدا نشد؛ شناسه قالب را در تنظیمات بررسی کنید',
-  500: 'خطای سرور نواتل',
-  401: 'کلید API نامعتبر است',
-  403: 'دسترسی رد شد؛ کلید API را بررسی کنید',
-};
 const SIM_CODES = {
   1: 'ارسال ناموفق بود (اعتبار سیم‌کارت یا خطای اپراتور)',
   2: 'رادیوی گوشی خاموش است (حالت هواپیما؟)',
@@ -60,14 +47,17 @@ const state = (() => {
   if (!s || !s.threads) s = { threads: {}, names: {} };
   // پیش‌فرض‌های نسخه شخصی (assets/config.js که build.sh از روی NSMS_SVC_KEY و ... می‌سازد؛ در مخزن نیست)
   const D = window.NSMS_DEFAULTS || {};
-  s.settings = Object.assign({ apiKey: '', bearer: false, src: D.src || '', templateId: '', param: 'text', defaultLine: '', token: '',
+  s.settings = Object.assign({ defaultLine: '',
     svcUrl: D.svcUrl || 'https://eu-1.mfadem.ir/nsms', svcKey: D.svcKey || '', bg: true }, s.settings);
   // نصب روی نسخه قبلی: فیلدهای خالی را از پیش‌فرض‌های ساخت پر کن؛ و اگر کلید ساخت عوض شده، کلید ساخت قبلی را جایگزین کن
-  for (const k of ['svcUrl', 'svcKey', 'src']) if (D[k] && !s.settings[k]) s.settings[k] = D[k];
+  for (const k of ['svcUrl', 'svcKey']) if (D[k] && !s.settings[k]) s.settings[k] = D[k];
   if (D.svcKey && s.settings.svcKey === s.builtKey) s.settings.svcKey = D.svcKey;
   if (D.svcKey) s.builtKey = D.svcKey;
-  s.apiIn = s.apiIn || {};     // پیامک‌های دریافتی خط API از پنل نواتل، بر اساس ulid
-  s.apiHidden = s.apiHidden || {}; // ulid پیامک‌های دریافتی که کاربر حذف کرده
+  // خط API کاملاً روی سرور است: ok = این گوشی اجازه دارد، ready = سرور برای ارسال تنظیم شده، after = آخرین تغییر خوانده‌شده
+  s.api = Object.assign({ ok: false, ready: false, src: '', after: 0, at: '' }, s.api);
+  delete s.settings.token; delete s.inboxSince;
+  s.apiIn = s.apiIn || {};     // پیامک‌های خط API از سرور (دریافتی، و ارسالیِ گوشی‌های دیگر)، بر اساس شناسه
+  s.apiHidden = s.apiHidden || {}; // شناسه پیامک‌هایی که کاربر حذف کرده
   s.names = s.names || {};
   s.lineOf = s.lineOf || {};   // خط انتخاب‌شده برای هر گفتگو
   s.gwDevices = s.gwDevices || []; // گوشی‌های دیگر: [{id, name, sims, online, via}]
@@ -161,8 +151,7 @@ function smsCount(text) {
 }
 
 function apiConfigured() {
-  const s = state.settings;
-  return !!(s.apiKey && s.src && /^\d+$/.test(s.templateId) && s.param);
+  return !!(state.api.ok && state.api.ready);
 }
 
 // ---------------------------------------------------------------- lines
@@ -207,7 +196,7 @@ function lineName(line) {
 }
 function lineDesc(line) {
   if (line === 'sip') return 'تماس اینترنتی';
-  if (line === 'api') return apiConfigured() ? `نواتل، ${fmtPhone(state.settings.src)}` : 'تنظیم نشده';
+  if (line === 'api') return apiConfigured() ? `نواتل، ${fmtPhone(state.api.src)}` : 'تنظیم نشده';
   if (isGw(line)) {
     const g = gwOf(line);
     if (!g.device) return 'در دسترس نیست';
@@ -218,7 +207,7 @@ function lineDesc(line) {
 }
 const lineBadge = (line) => `<span class="lb lb--${lineCls(line)}">${lineShort(line)}</span>`;
 function allLines() {
-  return sims.map((s) => 'sim:' + s.subId).concat(gwLines(), 'api');
+  return sims.map((s) => 'sim:' + s.subId).concat(gwLines(), state.api.ok ? 'api' : []);
 }
 function linesFor(key) {
   return allLines().filter((l) => (l === 'api' ? isMobile(key) : (isGw(l) || perm.send) && canReply(key)));
@@ -367,30 +356,36 @@ async function requestPerms() {
   } else snack('سیم‌کارت‌ها متصل شدند');
 }
 
-async function apiSend(phone, text) {
+const newJid = () => 'a' + [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const svcReady = () => !!(state.settings.svcKey || '').trim() && /^https?:\/\//.test((state.settings.svcUrl || '').trim());
+/** درخواست به خط API روی سرور؛ خروجی: {http, j} یا {error} */
+async function apiCall(op, body) {
   const s = state.settings;
-  const body = {
-    src_phone: toEnDigits(s.src),
-    template_id: Number(toEnDigits(s.templateId)),
-    phone,
-    parameters: [{ name: s.param.replace(/^#|#$/g, ''), value: text }],
-  };
-  const auth = (s.bearer ? 'Bearer ' : '') + s.apiKey.trim();
+  const r = await callNative('api', s.svcUrl.trim(), s.svcKey.trim(), op, JSON.stringify(body));
+  if (r.error) return { error: r.error };
+  let j = {};
+  try { j = JSON.parse(r.body) || {}; } catch (e) { /* ignore */ }
+  return { http: r.http, j };
+}
+async function apiSend(phone, m) {
   if (!native) {
     await new Promise((r) => setTimeout(r, 700));
     return { ok: false, code: 0, message: 'ارسال واقعی فقط داخل اپ اندروید انجام می‌شود' };
   }
-  const r = await callNative('send', JSON.stringify(body), auth);
-  if (r.error) return { ok: false, code: 0, message: 'اتصال برقرار نشد. اینترنت را بررسی کنید.' };
-  let code = r.http, message = '';
-  try {
-    const j = JSON.parse(r.body);
-    if (j.status != null) code = Number(j.status);
-    else if (j.code != null) code = Number(j.code);
-    message = j.message || '';
-  } catch (e) { message = ''; }
-  const ok = code === 200 && r.http < 400;
-  return { ok, code, message: ok ? '' : (API_CODES[code] || message || `خطای ناشناخته (HTTP ${r.http})`) };
+  m.jid = m.jid || newJid();
+  save(true);
+  // سرور هر شناسه را فقط یک بار ارسال می‌کند، پس تکرار بعد از قطع اینترنت امن است
+  let r;
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 2000 * i));
+    r = await apiCall('send', { id: m.jid, dest: phone, text: m.text });
+    if (!r.error && r.http < 500 && !(r.http === 200 && r.j.state === 'sending')) break;
+  }
+  if (r.error || r.http >= 500 || r.j.state === 'sending') return { ok: false, code: 0, message: 'نتیجه ارسال مشخص نشد؛ قبل از ارسال دوباره بررسی کنید' };
+  if (r.http === 403) { setApi({ ok: false }); return { ok: false, code: 403, message: 'این گوشی اجازه استفاده از خط API را ندارد' }; }
+  if (r.http === 401) return { ok: false, code: 401, message: 'کلید سرویس نامعتبر است' };
+  if (r.http !== 200) return { ok: false, code: r.http, message: r.http === 404 ? 'سرور باید به‌روزرسانی شود' : r.j.message || `خطای سرور (HTTP ${r.http})` };
+  return { ok: r.j.state === 'sent', code: r.j.code || 0, message: r.j.error || 'ارسال نشد' };
 }
 
 async function simSend(line, dest, text) {
@@ -638,38 +633,39 @@ $('#link-renew').addEventListener('click', async () => {
 $('#link-battery').addEventListener('click', () => native && native.askBattery());
 $('#link-check').addEventListener('click', () => { linkState = 'در حال بررسی…'; renderLink(); fetchLink(true); });
 
-// ---------------------------------------------------------------- API inbox (پیامک‌های دریافتی خط API)
-// وب‌سرویس نواتل دریافت ندارد؛ همان درخواست صفحه «گزارش دریافت» پنل cp.navatel.ir استفاده می‌شود.
-const INBOX_PAGE = 100;
-const INBOX_FIRST_DAYS = 30;
+// ---------------------------------------------------------------- خط API روی سرور
+// ارسال، دریافت و کلید نواتل روی سرور است؛ گوشی فقط پیام‌ها را از nsms-inbox می‌گیرد، اگر کلیدش اجازه داشته باشد.
 let inboxBusy = false;
-let inboxStatus = '';
+let inboxStatus = '', inboxBad = false;
 
-// اگر سرویس تنظیم شده باشد از سرویس (توکن خودکار)، وگرنه مستقیم با توکن پنل
-function inboxMode() {
-  const s = state.settings;
-  // دریافت از خط API (نواتل) فقط وقتی شمارهٔ آن خط تنظیم شده باشد؛
-  // کلید سرویس به‌تنهایی برای «گوشی دیگر» است و نباید دریافت API را روشن کند.
-  if (!(s.src || '').trim()) return '';
-  if ((s.svcKey || '').trim() && /^https?:\/\//.test((s.svcUrl || '').trim())) return 'service';
-  if ((s.token || '').trim()) return 'token';
-  return '';
+function setApi(o) {
+  const was = state.api.ok;
+  Object.assign(state.api, o);
+  // کلید قدیمی نواتل روی گوشی لازم نیست وقتی سرور خودش تنظیم شده
+  if (state.api.ok && state.api.ready) for (const k of ['apiKey', 'bearer', 'src', 'templateId', 'param']) delete state.settings[k];
+  if (was !== state.api.ok) { save(); rerender(); }
+  if (['api', 'settings'].includes(topScreen())) { renderApi(); renderLinesSettings(); }
 }
-function inboxCall(body) {
-  const s = state.settings;
-  return inboxMode() === 'service'
-    ? callNative('inboxService', s.svcUrl.trim(), s.svcKey.trim(), body)
-    : callNative('inbox', body, s.token.trim());
+function renderApi() {
+  const a = state.api, s = state.settings, set = svcReady();
+  $('#api-state').textContent = !set ? 'سرور وصل نیست' : !a.ok ? 'این گوشی اجازه ندارد' : !a.ready ? 'سرور هنوز تنظیم نشده' : 'فعال';
+  $('#api-state').className = 'line-row__state ' + (set && a.ok && a.ready ? 'on' : 'off');
+  $('#api-src').textContent = a.ok && a.src ? fmtPhone(a.src) : 'شماره‌ای تنظیم نشده';
+  $('#api-help').textContent = !set ? 'آدرس و کلید سرویس را در تنظیمات، بخش «اتصال و سرور» وارد کنید یا در «دستگاه‌ها» QR را اسکن کنید.'
+    : !a.ok ? 'اجازه هر گوشی در پنل مدیریت سرور، بخش «خط API نواتل»، داده می‌شود.'
+      : !a.ready ? 'کلید نواتل، شماره فرستنده و قالب را در پنل مدیریت سرور، بخش «خط API نواتل»، وارد کنید.'
+        : 'ارسال و دریافت روی سرور انجام می‌شود. پیام‌های این خط در همه گوشی‌های مجاز دیده می‌شود.';
+  $('#api-old').hidden = !s.apiKey;
+  $('#api-old-info').textContent = `شماره فرستنده: ${s.src || '-'}، شناسه قالب: ${s.templateId || '-'}، متغیر: ${s.param || 'text'}`;
+  setInboxStatus(inboxStatus || (set ? 'برای دریافت لمس کنید' : 'سرور وصل نیست'), inboxBad);
 }
 
 /** تنظیمات دریافت پس‌زمینه برای InboxJob (اندروید) */
 function syncInboxConfig() {
   if (!native || !native.setInboxConfig) return;
-  const s = state.settings, mode = inboxMode();
+  const s = state.settings;
   native.setInboxConfig(JSON.stringify({
-    enabled: !!(s.bg && mode), mode,
-    svcUrl: (s.svcUrl || '').trim(), svcKey: (s.svcKey || '').trim(), token: (s.token || '').trim(),
-    src: toEnDigits(s.src || ''),
+    enabled: !!(s.bg && svcReady() && state.api.ok), svcUrl: (s.svcUrl || '').trim(), svcKey: (s.svcKey || '').trim(), after: state.api.after,
   }));
 }
 async function askNotifPerm() {
@@ -679,67 +675,62 @@ async function askNotifPerm() {
   return r.granted;
 }
 
+function applyApiMessage(m) {
+  const key = keyOf(m.addr);
+  if (!key || state.apiHidden[m.id]) return 0;
+  const failed = m.state === 'failed' || m.state === 'unknown';
+  if (m.dir === 'out') {
+    const t = state.threads[key], mine = t && t.messages.find((x) => x.jid === m.id);
+    if (mine) {
+      if (m.state !== 'sending') { mine.status = failed ? 'failed' : 'sent'; mine.error = failed ? m.error : ''; mine.code = failed ? m.code : 0; }
+      return 0;
+    }
+  }
+  const isNew = !state.apiIn[m.id];
+  state.apiIn[m.id] = { id: 'i' + m.id, ulid: m.id, key, text: m.text || '', ts: m.ts, dir: m.dir, line: 'api',
+    status: failed ? 'failed' : m.state === 'sending' ? 'sending' : 'sent', error: failed ? m.error : '', code: failed ? m.code : 0 };
+  return isNew && m.dir === 'in' ? 1 : 0;
+}
+
 async function fetchInbox(manual) {
-  const mode = inboxMode();
-  if (!native || !mode || inboxBusy) {
-    if (manual && !mode) snack('ابتدا کلید سرویس یا توکن پنل را وارد کنید');
+  if (!native || !svcReady() || inboxBusy) {
+    if (manual && !svcReady()) snack('ابتدا آدرس و کلید سرویس را وارد کنید');
     return;
   }
   inboxBusy = true;
-  setInboxStatus('در حال دریافت…');
-  const now = Math.floor(Date.now() / 1000);
-  // از آخرین دریافت (با یک ساعت هم‌پوشانی) یا ۳۰ روز گذشته
-  const from = state.inboxSince ? state.inboxSince - 3600 : now - INBOX_FIRST_DAYS * 86400;
-  const src = toEnDigits(state.settings.src);
-  let offset = 0, added = 0, error = '';
-  const newIds = [];
+  if (manual) setInboxStatus('در حال دریافت…');
+  const at = state.settings.svcUrl.trim() + ' ' + state.settings.svcKey.trim();
+  if (state.api.at !== at) Object.assign(state.api, { at, after: 0, ok: false, ready: false });
+  let added = 0, changed = false, error = '';
   try {
     for (;;) {
-      const body = JSON.stringify({ limit: INBOX_PAGE, offset, from_timestamp: from, to_timestamp: now });
-      const r = await inboxCall(body);
+      const r = await apiCall('messages', { after: state.api.after, limit: 200 });
+      if (state.settings.svcUrl.trim() + ' ' + state.settings.svcKey.trim() !== at) break;   // وسط کار عوض شد
       if (r.error) { error = 'اتصال برقرار نشد'; break; }
-      if (r.http === 401 || r.http === 403) {
-        error = mode === 'service' ? 'کلید سرویس نامعتبر است' : 'توکن پنل منقضی یا نامعتبر است';
+      if (r.http === 403) { error = 'این گوشی اجازه خط API را ندارد'; setApi({ ok: false }); break; }
+      if (r.http !== 200 || !Array.isArray(r.j.messages)) {
+        error = r.http === 401 ? 'کلید سرویس نامعتبر است' : r.http === 404 ? 'سرور باید به‌روزرسانی شود' : `خطای سرور (HTTP ${r.http})`;
+        if (r.http === 401) setApi({ ok: false });
         break;
       }
-      let j = null;
-      try { j = JSON.parse(r.body); } catch (e) { /* ignore */ }
-      if (!j || r.http >= 400 || (j.status != null && Number(j.status) !== 200)) {
-        if (mode === 'service' && r.http === 502 && j && /login/.test(j.message || '')) error = 'سرویس نتوانست وارد پنل شود (نام کاربری/رمز سرور)';
-        else error = (j && j.message) || `خطای ${mode === 'service' ? 'سرویس' : 'پنل'} (HTTP ${r.http})`;
-        break;
-      }
-      const page = (j.data && j.data.messages) || [];
-      for (const m of page) {
-        if (!m.ulid || state.apiHidden[m.ulid] || state.apiIn[m.ulid]) continue;
-        if (src && m.phone && toEnDigits(m.phone) !== src) continue; // فقط پیامک‌های خط تنظیم‌شده
-        const key = keyOf(m.src_phone);
-        if (!key) continue;
-        state.apiIn[m.ulid] = {
-          id: 'i' + m.ulid, ulid: m.ulid, key, text: m.message || '',
-          ts: Date.parse(m.create_time) || Date.now(), dir: 'in', line: 'api', status: 'sent',
-        };
-        newIds.push(m.ulid);
-        added++;
-      }
-      offset += page.length;
-      if (!page.length || offset >= ((j.data && j.data.all_count) || 0)) break;
+      for (const m of r.j.messages) { added += applyApiMessage(m); changed = true; }
+      const i = r.j.info || {};
+      setApi({ after: r.j.last || 0, ok: true, ready: !!i.ready, src: i.src || '' });
+      if (!r.j.more) { if (i.receive && i.error) error = i.error; break; }
     }
   } finally {
     inboxBusy = false;
   }
-  if (!error) state.inboxSince = now;
-  if (newIds.length && native && native.inboxSeen) native.inboxSeen(JSON.stringify(newIds));
   save();
+  syncInboxConfig();
   setInboxStatus(error || `آخرین دریافت: ${fmtTime.format(Date.now())}`, !!error);
-  if (error && manual) snack(error);
-  else if (manual) snack(added ? `${toFaDigits(added)} پیامک جدید` : 'پیامک جدیدی نیست');
+  if (manual) snack(error || (added ? `${toFaDigits(added)} پیامک جدید` : 'پیامک جدیدی نیست'));
   else if (added && topScreen() !== 'thread') snack(`${toFaDigits(added)} پیامک جدید در خط API`);
-  if (added) rerender();
+  if (changed) rerender();
 }
 
 function setInboxStatus(text, isError) {
-  inboxStatus = text;
+  inboxStatus = text; inboxBad = !!isError;
   const el = $('#inbox-status');
   if (el) { el.textContent = text; el.style.color = isError ? 'var(--danger, #d33)' : ''; }
 }
@@ -851,6 +842,7 @@ function applySipPayload(text) {
 function renderGw() {
   $('#gw-on').checked = !!sip.gateway;
   $('#gw-box').hidden = !sip.gateway;
+  $('#gw-in').checked = sip.gwIn !== false;
   const cur = sims.some((s) => s.subId === sip.gwSub) ? sip.gwSub : -1;
   $('#gw-sims').innerHTML = [{ subId: -1 }, ...sims].map((s) => `<button class="chip ${s.subId === cur ? 'is-on' : ''}" data-sub="${s.subId}" type="button">${s.subId < 0 ? 'پیش‌فرض گوشی' : `سیم ${toFaDigits(s.slot + 1)}${s.carrier ? ' ' + esc(s.carrier) : ''}`}</button>`).join('');
   const st = { work: 'در حال راه‌اندازی…', code: 'کد ۶ رقمی را در اعلان nsms وارد کنید.', badcode: 'کد درست نبود؛ کد تازه بگیرید.', nodialog: 'صفحهٔ «جفت کردن با کد» پیدا نشد؛ آن را باز نگه دارید.', nowifi: 'اشکال‌زدایی بی‌سیم پیدا نشد؛ وای‌فای و خود آن را روشن کنید.', unpaired: 'گوشی این اپ را نمی‌شناسد؛ یک بار دیگر راه‌اندازی کنید.', error: 'راه‌اندازی انجام نشد؛ دوباره امتحان کنید.' }[sip.adbStatus];
@@ -934,6 +926,7 @@ $('#sip-tr').addEventListener('click', (e) => {
   renderSipTr();
 });
 $('#gw-setup').addEventListener('click', async () => { await askNotifPerm(); native.bridgeSetup(); });
+$('#gw-in').addEventListener('change', () => saveGw({ gwIn: $('#gw-in').checked }));
 $('#gw-on').addEventListener('change', () => saveGw({ gateway: $('#gw-on').checked }));
 $('#gw-sims').addEventListener('click', (e) => { const b = e.target.closest('[data-sub]'); if (b) saveGw({ gwSub: Number(b.dataset.sub) }); });
 $('#sip-on').addEventListener('change', saveSip);
@@ -1281,6 +1274,8 @@ function threadMenu(key) {
   sheet({ title: displayName(key), actions });
 }
 
+/** ارسالی‌های خودمان که روی سرور هم هستند، بعد از حذف دوباره از سرور برنگردند */
+function hideApiOut(t) { for (const m of (t && t.messages) || []) if (m.jid) state.apiHidden[m.jid] = 1; }
 async function deleteThread(key) {
   const hasSys = (simMsgs[key] || []).length > 0;
   const ok = await confirmDialog({
@@ -1291,6 +1286,7 @@ async function deleteThread(key) {
     ok: 'حذف', danger: true,
   });
   if (!ok) return;
+  hideApiOut(state.threads[key]);
   delete state.threads[key];
   delete state.lineOf[key];
   state.simOut = state.simOut.filter((m) => m.key !== key);
@@ -1347,7 +1343,7 @@ $('#line-chip').addEventListener('click', () => {
       state.lineOf[key] = l;
       save();
       renderLineChip();
-      if (l === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('api'); }
+      if (l === 'api' && !apiConfigured()) { snack('خط API روی سرور تنظیم نشده است'); go('api'); }
     },
   }));
   if (native && !perm.send) {
@@ -1421,6 +1417,7 @@ function deleteMsg(m) {
     setGwMsgs(state.gwMsgs.filter((x) => x.id !== m.id));
   } else if (m.line === 'api') {
     const t = state.threads[current];
+    if (m.jid) state.apiHidden[m.jid] = 1;
     if (t) t.messages = t.messages.filter((x) => x !== m);
   } else state.simOut = state.simOut.filter((x) => x !== m);
   save();
@@ -1464,7 +1461,7 @@ $('#send').addEventListener('click', () => {
     snack(isMobile(key) ? 'هیچ خطی برای ارسال در دسترس نیست' : 'برای این شماره سیم‌کارت لازم است');
     return;
   }
-  if (line === 'api' && !apiConfigured()) { snack('ابتدا خط API را تنظیم کنید'); go('api'); return; }
+  if (line === 'api' && !apiConfigured()) { snack('خط API روی سرور تنظیم نشده است'); go('api'); return; }
   const m = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, ts: Date.now(), status: 'sending', dir: 'out', line, key };
   const t = getThread(key);
   if (line === 'api') t.messages.push(m); else state.simOut.push(m);
@@ -1482,7 +1479,8 @@ $('#send').addEventListener('click', () => {
 });
 
 async function deliver(key, m) {
-  const r = m.line === 'api' ? await apiSend(key, m.text) : isGw(m.line) ? await gwSend(m) : await simSend(m.line, key, m.text);
+  const r = m.line === 'api' ? await apiSend(key, m) : isGw(m.line) ? await gwSend(m) : await simSend(m.line, key, m.text);
+  if (m.line === 'api' && m.status === 'sent') r.ok = true;   // نتیجه زودتر از راه همگام‌سازی رسیده
   m.status = r.ok ? 'sent' : 'failed';
   m.error = r.ok ? '' : r.message;
   m.code = r.ok ? 0 : r.code;
@@ -1598,16 +1596,12 @@ $('#to-direct').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- settings
-const SET_FIELDS = { '#set-key': 'apiKey', '#set-src': 'src', '#set-template': 'templateId', '#set-param': 'param', '#set-token': 'token',
-  '#set-svc-url': 'svcUrl', '#set-svc-key': 'svcKey' };
+const SET_FIELDS = { '#set-svc-url': 'svcUrl', '#set-svc-key': 'svcKey' };
 function openSettings() {
   for (const [sel, k] of Object.entries(SET_FIELDS)) $(sel).value = state.settings[k] || '';
-  $('#set-bearer').checked = !!state.settings.bearer;
-  $('#set-key').type = 'password';
-  $('#set-token').type = 'password';
   $('#set-svc-key').type = 'password';
   $('#set-bg').checked = !!state.settings.bg;
-  setInboxStatus(inboxMode() ? (inboxStatus || 'برای دریافت لمس کنید') : 'تنظیم نشده', /توکن|خطا|اتصال|کلید|نتوانست/.test(inboxStatus));
+  renderApi();
   renderLinesSettings();
   openLinkSettings();
   loadSip();
@@ -1636,8 +1630,8 @@ function renderLinesSettings() {
     rows.push(`<div class="line-row"><span class="lb lb--sim1">۱</span><div class="line-row__main"><div class="line-row__title">سیم‌کارت‌ها</div>
       <div class="line-row__sub">دسترسی داده نشده</div></div><span class="line-row__state off">غیرفعال</span></div>`);
   }
-  rows.push(`<div class="line-row">${lineBadge('api')}<div class="line-row__main"><div class="line-row__title">خط API نواتل</div>
-    <div class="line-row__sub">${apiConfigured() ? fmtPhone(state.settings.src) : 'کلید و قالب را در «خط API نواتل» وارد کنید'}</div></div>
+  if (state.api.ok) rows.push(`<div class="line-row">${lineBadge('api')}<div class="line-row__main"><div class="line-row__title">خط API نواتل</div>
+    <div class="line-row__sub">${apiConfigured() ? fmtPhone(state.api.src) : 'باید در پنل مدیریت سرور تنظیم شود'}</div></div>
     <span class="line-row__state ${apiConfigured() ? 'on' : 'off'}">${apiConfigured() ? 'فعال' : 'تنظیم نشده'}</span></div>`);
   $('#lines-list').innerHTML = rows.join('');
   renderDevices();
@@ -1656,23 +1650,15 @@ $('#perm-btn').addEventListener('click', requestPerms);
 for (const [sel, k] of Object.entries(SET_FIELDS)) {
   $(sel).addEventListener('input', (e) => {
     let v = e.target.value;
-    if (k === 'src' || k === 'templateId') v = toEnDigits(v).replace(/\D/g, '');
-    if (k === 'param') v = v.replace(/#/g, '').trim();
-    if (k === 'apiKey') v = v.trim();
-    if (k === 'svcUrl' || k === 'svcKey') { v = v.trim(); inboxStatus = ''; }
-    if (['svcUrl', 'svcKey', 'token', 'src'].includes(k)) { clearTimeout(syncInboxConfig._t); syncInboxConfig._t = setTimeout(() => { syncInboxConfig(); syncLinkConfig(); renderLink(); }, 800); }
-    if (k === 'token') {
-      v = v.trim().replace(/^accessToken=/, '').replace(/;.*$/, '');
-      state.inboxSince = 0;
-      inboxStatus = '';
-    }
+    v = v.trim();
+    clearTimeout(syncInboxConfig._t);
+    syncInboxConfig._t = setTimeout(() => { syncInboxConfig(); syncLinkConfig(); renderLink(); fetchInbox(false); }, 800);
     state.settings[k] = v;
     save();
     clearTimeout(renderLinesSettings._t);
     renderLinesSettings._t = setTimeout(renderLinesSettings, 400);
   });
 }
-$('#set-bearer').addEventListener('change', (e) => { state.settings.bearer = e.target.checked; save(); });
 $('#set-bg').addEventListener('change', async (e) => {
   state.settings.bg = e.target.checked;
   save();
@@ -1683,15 +1669,8 @@ $('#toggle-svc-key').addEventListener('click', () => {
   const i = $('#set-svc-key');
   i.type = i.type === 'password' ? 'text' : 'password';
 });
-$('#toggle-token').addEventListener('click', () => {
-  const i = $('#set-token');
-  i.type = i.type === 'password' ? 'text' : 'password';
-});
 $('#inbox-now').addEventListener('click', () => fetchInbox(true));
-$('#toggle-key').addEventListener('click', () => {
-  const i = $('#set-key');
-  i.type = i.type === 'password' ? 'text' : 'password';
-});
+$('#api-old-copy').addEventListener('click', () => copyText(state.settings.apiKey));
 $('#open-app-settings').addEventListener('click', () => native && native.openAppSettings());
 $('#clear-all').addEventListener('click', async () => {
   const ok = await confirmDialog({
@@ -1700,6 +1679,7 @@ $('#clear-all').addEventListener('click', async () => {
     ok: 'حذف همه', danger: true,
   });
   if (!ok) return;
+  for (const t of Object.values(state.threads)) hideApiOut(t);
   state.threads = {};
   setGwMsgs([]);
   state.simOut = state.simOut.filter((m) => m.status === 'sending');
@@ -1730,7 +1710,7 @@ setTimeout(() => {
     if (m.jid) deliver(m.key, m); else { m.status = 'failed'; m.error = 'ارسال قطع شد'; }
   }
 }, 1200);
-if (native && native.notifAllowed && ((state.settings.bg && inboxMode()) || state.settings.link.use) && !native.notifAllowed() && !localStorage.getItem('nsms.notifAsked')) {
+if (native && native.notifAllowed && ((state.settings.bg && state.api.ok) || state.settings.link.use) && !native.notifAllowed() && !localStorage.getItem('nsms.notifAsked')) {
   try { localStorage.setItem('nsms.notifAsked', '1'); } catch (e) { /* ignore */ }
   askNotifPerm();
 }

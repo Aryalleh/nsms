@@ -69,6 +69,7 @@ public class SipService extends Service {
                     .putString("host", o.optString("host").trim()).putInt("port", o.optInt("port", 5060)).putBoolean("tls", o.optBoolean("tls"))
                     .putString("user", o.optString("user").trim());
             if (o.has("gateway")) e.putBoolean("gateway", o.optBoolean("gateway"));
+            if (o.has("gwIn")) e.putBoolean("gwIn", o.optBoolean("gwIn"));
             if (o.has("gwSub")) e.putInt("gwSub", o.optInt("gwSub", -1));
             if (!o.optString("pass").isEmpty()) e.putString("pass", o.optString("pass"));
             e.apply();
@@ -139,7 +140,7 @@ public class SipService extends Service {
             return new JSONObject().put("enabled", p.getBoolean("enabled", false)).put("host", p.getString("host", ""))
                     .put("port", p.getInt("port", 5060)).put("tls", p.getBoolean("tls", false)).put("user", p.getString("user", ""))
                     .put("hasPass", !p.getString("pass", "").isEmpty()).put("reg", reg).put("regInfo", regInfo)
-                    .put("mic", Telephony.has(c, Manifest.permission.RECORD_AUDIO)).put("gateway", p.getBoolean("gateway", false)).put("gwSub", p.getInt("gwSub", -1)).put("helper", SimBridge.helper).put("adb", SelfAdb.supported()).put("adbPaired", SelfAdb.paired(c)).put("adbStatus", SelfAdb.status).put("bridgeReport", p.getString("bridgeReport", "")).put("call", state(c));
+                    .put("mic", Telephony.has(c, Manifest.permission.RECORD_AUDIO)).put("gateway", p.getBoolean("gateway", false)).put("gwSub", p.getInt("gwSub", -1)).put("gwIn", p.getBoolean("gwIn", true)).put("helper", SimBridge.helper).put("adb", SelfAdb.supported()).put("adbPaired", SelfAdb.paired(c)).put("adbStatus", SelfAdb.status).put("bridgeReport", p.getString("bridgeReport", "")).put("call", state(c));
         } catch (JSONException e) { return new JSONObject(); }
     }
 
@@ -215,7 +216,7 @@ public class SipService extends Service {
         sig = s;
         Events ev = new Events();
         client = new SipClient(p.getString("host", ""), p.getInt("port", 5060), p.getBoolean("tls", false), p.getString("user", ""), p.getString("pass", ""),
-                new SipClient.AudioFactory() { @Override public AudioIo create() { return bridge != null ? new SimBridge.Audio(SipService.this) : new DeviceAudio(SipService.this); } }, ev);
+                new SipClient.AudioFactory() { @Override public AudioIo create() { return bridge != null ? new SimBridge.Audio(SipService.this, bridge) : new DeviceAudio(SipService.this); } }, ev);
         ev.owner = client;
         client.start();
         return START_STICKY;
@@ -266,7 +267,7 @@ public class SipService extends Service {
                     callState = s; callIncoming = incoming;
                     if (bridge == null) callNumber = number;
                     if (incoming && "ringing".equals(s)) { if (!bridge(owner)) ring(); }
-                    else if (bridge != null) foreground(false);
+                    else if (bridge != null) { if ("active".equals(s) && bridge.inbound) bridge.sipAnswered(); foreground(false); }
                     else { nm().cancel(RING_ID); foreground(true); }
                     updateProximity();
                     changed();
@@ -279,10 +280,20 @@ public class SipService extends Service {
     private boolean bridge(final SipClient cl) {
         SharedPreferences p = prefs(this);
         String to = cl.dialed;
+        int sub = p.getInt("gwSub", -1);
+        boolean noSim = false;
+        if (to.matches("sim[1-4]_.*")) {        // سرور سیم را انتخاب کرده است
+            sub = subFor(to.charAt(3) - '1');
+            noSim = sub < 0;
+            to = to.substring(5);
+        }
         if (!p.getBoolean("gateway", false) || !to.matches("\\+?[0-9]{2,15}")) return false;
+        if (noSim) { cl.hangup(503); return true; }
         callNumber = to;
         final SimBridge[] me = new SimBridge[1];
-        me[0] = bridge = new SimBridge(this, to, p.getInt("gwSub", -1), new SimBridge.Callback() {
+        me[0] = bridge = new SimBridge(this, to, sub, new SimBridge.Callback() {
+            @Override
+            public void ring(String dest, String number) { }
             @Override
             public void answered() { MAIN.post(new Runnable() { @Override public void run() { if (bridge == me[0] && client == cl) cl.answer(); } }); }
             @Override
@@ -293,6 +304,53 @@ public class SipService extends Service {
         bridge.start();
         foreground(false);
         return true;
+    }
+
+    /** شناسه اشتراک سیمِ یک شیار، یا -1 */
+    private int subFor(int slot) {
+        if (Build.VERSION.SDK_INT < 22) return -1;
+        try {
+            android.telephony.SubscriptionInfo i = ((android.telephony.SubscriptionManager) getSystemService(TELEPHONY_SUBSCRIPTION_SERVICE)).getActiveSubscriptionInfoForSimSlotIndex(slot);
+            return i == null ? -1 : i.getSubscriptionId();
+        } catch (SecurityException e) { return -1; }
+    }
+
+    /** سیم این گوشی زنگ می‌خورد: کاربران VoIP هم از راه سرور زنگ بخورند */
+    static void simRinging() {
+        final SipService s = self;
+        if (s == null || s.client == null || s.bridge != null || !callState.isEmpty() || !"registered".equals(reg)) return;
+        SharedPreferences p = prefs(s);
+        if (!p.getBoolean("gateway", false) || !p.getBoolean("gwIn", true)) return;
+        final SipClient cl = s.client;
+        final SimBridge[] me = new SimBridge[1];
+        me[0] = s.bridge = new SimBridge(s, new SimBridge.Callback() {
+            @Override
+            public void answered() { }
+            @Override
+            public void ring(final String dest, final String number) {
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (s.bridge != me[0] || s.client != cl) return;
+                        if (!callState.isEmpty()) { me[0].cancel(); return; }
+                        callNumber = number.isEmpty() ? "شماره پنهان" : number;
+                        cl.call(dest);
+                    }
+                });
+            }
+            @Override
+            public void ended(int code) {
+                MAIN.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (s.bridge != me[0]) return;
+                        if (callState.isEmpty()) { s.bridge = null; callNumber = ""; s.foreground(false); }
+                        else if (s.client == cl) cl.hangup();
+                    }
+                });
+            }
+        });
+        me[0].start();
     }
 
     private void endCall(String why) {
@@ -351,7 +409,7 @@ public class SipService extends Service {
 
     /** نوع «میکروفون» فقط هنگام مکالمه؛ شروع آن از پس‌زمینه مجاز نیست */
     private void foreground(boolean mic) {
-        String text = bridge != null ? "تماس کاربر VoIP از سیم این گوشی با " + MainActivity.prettyPhone(callNumber) : !callState.isEmpty() ? "در حال مکالمه با " + name(this, callNumber)
+        String text = bridge != null && bridge.inbound ? "تماس ورودی سیم به کاربران VoIP وصل می‌شود" : bridge != null ? "تماس کاربر VoIP از سیم این گوشی با " + MainActivity.prettyPhone(callNumber) : !callState.isEmpty() ? "در حال مکالمه با " + name(this, callNumber)
                 : "registered".equals(reg) ? "خط SIP وصل است" : "error".equals(reg) ? "خط SIP وصل نیست" : "در حال اتصال خط SIP…";
         Notification.Builder b = builder(CH_STATUS).setSmallIcon(R.drawable.ic_notify).setContentTitle("تماس SIP")
                 .setContentText(text).setContentIntent(openApp()).setOngoing(true);

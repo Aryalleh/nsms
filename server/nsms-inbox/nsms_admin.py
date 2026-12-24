@@ -18,7 +18,7 @@ import time
 
 from nsms_sip import SipError
 
-VERSION = "4.11"
+VERSION = "4.14"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
@@ -29,8 +29,8 @@ log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, clean_body, pw_file=None, sip=None):
-        self.password, self.gw, self.panel, self.clean_body = password.encode(), gateway, panel, clean_body
+    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None):
+        self.password, self.gw, self.panel, self.line = password.encode(), gateway, panel, line
         self.pw_file = pw_file   # فایل قابل‌نوشتن در پوشهٔ وضعیت سرویس؛ هنگام تغییر رمز بازنویسی می‌شود
         self.sip = sip           # مدیریت دروازه SIP از راه AMI (nsms_sip.Sip) یا None اگر پیکربندی نشده
         self.started = time.time()
@@ -160,7 +160,7 @@ class Admin:
                        "(SELECT count(*) FROM jobs WHERE created>? AND state IN ('failed','expired','canceled')) failed",
                        (day, day))[0]
         return {"version": VERSION, "started": int(self.started), "keep_days": self.gw.keep // 86400, "counts": n,
-                "navatel": {"configured": bool(self.panel), "token_expires": self.panel.token_exp() if self.panel else None},
+                "navatel": {"configured": bool(self.panel), "token_expires": self.panel.token_exp() if self.panel else None, "line": self.line.info()},
                 "devices": self.gw.handle("devices", {})["devices"], "days": self._days()}
 
     def _days(self):
@@ -207,19 +207,29 @@ class Admin:
     def op_purge(self, b):
         self._rows("DELETE FROM messages")
         self._rows("DELETE FROM jobs WHERE state NOT IN ('queued','taken')")
+        self.line.purge()
         return {"ok": True}
 
     def op_keys(self, b):
-        return {"keys": self._rows("SELECT id,name,created,used FROM keys ORDER BY id")}
+        return {"keys": self._keys()}
+
+    def _keys(self):
+        """The main key first (id 0), each with the phones that use it"""
+        phones = {}
+        for r in self._rows("SELECT k.key, d.name FROM key_devices k JOIN devices d ON d.id=k.device ORDER BY k.seen DESC"):
+            phones.setdefault(r["key"], []).append(r["name"])
+        ks = [{"id": 0, "name": "کلید اصلی (APP_KEY)", "created": None, "used": None, "api": int(self.gw.api_allowed(0))}]
+        ks += self._rows("SELECT id,name,created,used,api FROM keys ORDER BY id")
+        return [dict(k, phones=phones.get(k["id"], [])) for k in ks]
 
     def op_key_create(self, b):
         name = str(b.get("name") or "").strip()[:60]
         if not name:
             raise ValueError("name is required")
-        return {"key": self.gw.key_create(name)}
+        return {"key": self.gw.key_create(name, bool(b.get("api")))}
 
     def op_key_revoke(self, b):
-        self._rows("DELETE FROM keys WHERE id=?", (int(b["id"]),))
+        self.gw.key_revoke(int(b["id"]))
         return {"ok": True}
 
     def op_change_password(self, b):
@@ -266,26 +276,42 @@ class Admin:
         if not self.sip:
             return {"configured": False}
         return {"configured": True, "info": self.sip.info, "endpoints": self._sip(lambda s: s.endpoints),
-                "default_out": self._sip(lambda s: s.default_out)}
+                "default_out": self._sip(lambda s: s.default_out), "default_in": self._sip(lambda s: s.default_in)}
 
     def op_sip_save(self, b):
         return self._sip(lambda s: s.save, b.get("name"), b.get("label"), str(b.get("kind") or "user"),
-                         b.get("password"), str(b.get("route") or ""), bool(b.get("create")), b.get("ext"))
+                         b.get("password"), str(b.get("route") or ""), bool(b.get("create")), b.get("ext"),
+                         b.get("inbound"), b.get("trunk"))
 
     def op_sip_default(self, b):
-        self._sip(lambda s: s.set_default, b.get("name"))
+        self._sip(lambda s: s.set_default, b.get("out"), b.get("in"))
         return {"ok": True}
 
     def op_sip_remove(self, b):
         self._sip(lambda s: s.remove, b.get("name"))
         return {"ok": True}
 
-    def op_inbox(self, b):
-        if not self.panel:
-            raise ValueError("Navatel login is not configured")
-        now = int(time.time())
-        raw = self.panel.inbounds(self.clean_body(json.dumps(
-            {"limit": 100, "from_timestamp": now - 7 * 86400, "to_timestamp": now}).encode()))
-        data = json.loads(raw).get("data") or {}
-        return {"messages": [{"addr": m.get("src_phone"), "line": m.get("phone"), "body": m.get("message"),
-                              "time": m.get("create_time")} for m in data.get("messages") or []]}
+    # ------------------------------------------------------------ the Navatel API line
+
+    def op_api(self, b):
+        return {"config": self.line.config(), "info": self.line.info(), "keys": self._keys()}
+
+    def op_api_save(self, b):
+        self.line.save(b)
+        return {"ok": True}
+
+    def op_api_send(self, b):
+        return self.line.send(b, None)
+
+    def op_api_messages(self, b):
+        names = {k["id"]: k["name"] for k in self._keys()}
+        r = self.line.recent(str(b.get("q") or ""), max(0, int(b.get("offset") or 0)))
+        for m in r["messages"]:
+            k = m.pop("key")
+            m["by"] = "" if m["dir"] == "in" else "پنل مدیریت" if k is None else names.get(k, "کلید باطل‌شده")
+        return r
+
+    def op_key_api(self, b):
+        self.gw.api_allow(int(b["id"]), bool(b.get("on")))
+        log.info("API line permission of key %d: %s", int(b["id"]), bool(b.get("on")))
+        return {"ok": True}

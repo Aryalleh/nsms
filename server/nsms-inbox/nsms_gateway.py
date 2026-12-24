@@ -63,7 +63,16 @@ class Gateway:
                 type INTEGER, sub INTEGER, stored REAL, PRIMARY KEY(device, mid));
             CREATE TABLE IF NOT EXISTS calls(device TEXT PRIMARY KEY, req TEXT, ctl TEXT, state TEXT, rev INTEGER, updated REAL);
             CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY, name TEXT, hash TEXT UNIQUE, created REAL, used REAL);
+            CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
+            CREATE TABLE IF NOT EXISTS key_devices(key INTEGER, device TEXT, seen REAL, PRIMARY KEY(key, device));
         """)
+        if "api" not in {c["name"] for c in self.rows("PRAGMA table_info(keys)")}:
+            # keys made before this permission existed could already read the API line, so they keep it; new keys start without it
+            with self.cond:
+                self.db.execute("BEGIN")
+                self.db.execute("ALTER TABLE keys ADD COLUMN api INTEGER NOT NULL DEFAULT 0")
+                self.db.execute("UPDATE keys SET api=1")
+                self.db.execute("COMMIT")
 
     def rows(self, sql, args=()):
         with self.cond:
@@ -73,19 +82,49 @@ class Gateway:
 
     # ---- extra app keys (made in the admin panel; only a hash is stored)
 
-    def key_ok(self, key):
+    def setting(self, k, default=""):
+        r = self.rows("SELECT v FROM settings WHERE k=?", (k,))
+        return r[0]["v"] if r else default
+
+    def set_setting(self, k, v):
+        self.rows("INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+    def key_id(self, key):
+        """id of an extra key, or None. The main key (APP_KEY) is id 0 and is checked by the caller."""
         h = hashlib.sha256(key).hexdigest()
         with self.cond:
             row = self.db.execute("SELECT id,used FROM keys WHERE hash=?", (h,)).fetchone()
             if row and time.time() - (row[1] or 0) > 60:
                 self.db.execute("UPDATE keys SET used=? WHERE id=?", (time.time(), row[0]))
-            return row is not None
+            return row[0] if row else None
 
-    def key_create(self, name):
+    def api_allowed(self, kid):
+        """May this key use the Navatel API line?"""
+        if kid == 0:
+            return self.setting("api_main", "1") == "1"
+        return bool(self.rows("SELECT 1 FROM keys WHERE id=? AND api=1", (kid,)))
+
+    def api_allow(self, kid, on):
+        if kid == 0:
+            self.set_setting("api_main", "1" if on else "0")
+        else:
+            self.rows("UPDATE keys SET api=? WHERE id=?", (1 if on else 0, kid))
+
+    def key_seen(self, kid, device):
+        """Which phone uses which key, so the admin panel can show it."""
+        if isinstance(device, str) and ID_RE.fullmatch(device):
+            self.rows("INSERT INTO key_devices VALUES(?,?,?) ON CONFLICT(key,device) DO UPDATE SET seen=excluded.seen", (kid, device, time.time()))
+
+    def key_revoke(self, kid):
+        with self.cond:
+            self.db.execute("DELETE FROM keys WHERE id=?", (kid,))
+            self.db.execute("DELETE FROM key_devices WHERE key=?", (kid,))
+
+    def key_create(self, name, api=False):
         key = secrets.token_urlsafe(32)
         with self.cond:
-            self.db.execute("INSERT INTO keys(name,hash,created) VALUES(?,?,?)",
-                            (name, hashlib.sha256(key.encode()).hexdigest(), time.time()))
+            self.db.execute("INSERT INTO keys(name,hash,created,api) VALUES(?,?,?,?)",
+                            (name, hashlib.sha256(key.encode()).hexdigest(), time.time(), 1 if api else 0))
         return key
 
     def handle(self, op, body):

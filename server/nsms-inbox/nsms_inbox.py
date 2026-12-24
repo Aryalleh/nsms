@@ -3,14 +3,16 @@
 # Copyright (c) 2026 Aryalleh (https://github.com/Aryalleh)
 # Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 """
-nsms-inbox: received-SMS service for the nsms Android app.
+nsms-inbox: the server side of the nsms Android app.
 
-Navatel's web service can only send. The panel (cp.navatel.ir) has an internal endpoint that lists
+The Navatel API key is set in the admin panel. Navatel's web service can only send. The panel (cp.navatel.ir) has an internal endpoint that lists
 received messages, but it needs a panel login token that expires. This service keeps the panel
 username/password on the server, logs in when the token is missing, about to expire or rejected,
 and gives the phone the received messages. The phone only knows APP_KEY, never the panel password.
 
-    POST /inbox     Authorization: Bearer <APP_KEY>
+    POST /api/<op>  the Navatel line for phones that are allowed to use it, see nsms_api.py
+    POST /inbox     (for app versions before 4.14, same permission)
+                    Authorization: Bearer <APP_KEY>
                     body: {"limit", "offset", "from_timestamp", "to_timestamp"}  (unix seconds)
                     reply: the panel's JSON, {"data": {"all_count", "messages": [...]}, "status": 200}
     POST /gw/<op>   phone gateway: SMS through another phone's SIMs, see nsms_gateway.py
@@ -26,6 +28,7 @@ Config (environment, e.g. /etc/nsms-inbox.env):
     LISTEN_PORT        default 8091
     STATE_DIR          default /var/lib/nsms-inbox (keeps the current panel token and gateway.db)
     GW_KEEP_DAYS       default 7 (how long gateway message texts are kept)
+    API_KEEP_DAYS      default 30 (how long messages of the API line are kept)
 
 Standard library only (Python 3.8+).
 """
@@ -41,13 +44,14 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nsms_admin import Admin, MIN_PW
+from nsms_api import ApiLine
 from nsms_gateway import Gateway
 
 PANEL = "https://cp.navatel.ir"
 UA = "Mozilla/5.0 (X11; Linux x86_64) nsms-inbox/1.0"
 REFRESH_MARGIN = 300        # log in again this many seconds before the token expires
 MIN_LOGIN_GAP = 60          # never log in more often than this (avoid locking the account)
-MAX_BODY = 4096
+MAX_BODY = 32 * 1024
 MAX_GW_BODY = 2 * 1024 * 1024
 # The panel's time filter is off by Iran's UTC offset: a message created at T (UTC) only matches as T - 3:30.
 # Start the window that much earlier, or new messages are missed. The app drops duplicates by ulid.
@@ -189,7 +193,7 @@ def _clean_body(raw):
     return out
 
 
-def make_handler(panel, app_key, gateway, admin=None):
+def make_handler(panel, app_key, gateway, admin=None, line=None):
     key = app_key.encode()
 
     class Handler(BaseHTTPRequestHandler):
@@ -227,14 +231,19 @@ def make_handler(panel, app_key, gateway, admin=None):
                 return admin.api(self, path[len("/admin/api/"):])
             if path == "/sip/contacts" and admin and admin.sip:
                 return self._contacts()
-            if path != "/inbox" and not path.startswith("/gw/"):
+            if path != "/inbox" and not path.startswith(("/gw/", "/api/")):
                 return self._send(404, {"status": 404, "message": "not found"})
             auth = self.headers.get("authorization", "")
             given = auth[7:].strip().encode() if auth.lower().startswith("bearer ") else b""
-            if not given or not (hmac.compare_digest(given, key) or gateway.key_ok(given)):
+            kid = None if not given else 0 if hmac.compare_digest(given, key) else gateway.key_id(given)
+            if kid is None:
                 return self._send(401, {"status": 401, "message": "invalid app key"})
             if path.startswith("/gw/"):
-                return self._gateway(path[4:])
+                return self._gateway(path[4:], kid)
+            if not gateway.api_allowed(kid):
+                return self._send(403, {"status": 403, "message": "this key may not use the API line"})
+            if path.startswith("/api/"):
+                return self._api(path[5:], kid)
             try:
                 n = int(self.headers.get("content-length") or 0)
                 if n > MAX_BODY:
@@ -252,6 +261,24 @@ def make_handler(panel, app_key, gateway, admin=None):
                 log.exception("inbox failed")
                 return self._send(502, {"status": 502, "message": "panel unreachable"})
             self._send(200, raw=raw)
+
+        def _api(self, op, kid):
+            if not line or op not in ("messages", "send"):
+                return self._send(404, {"status": 404, "message": "not found"})
+            try:
+                n = int(self.headers.get("content-length") or 0)
+                if n < 0 or n > MAX_BODY:
+                    raise ValueError("body too large")
+                b = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(b, dict):
+                    raise ValueError("body must be an object")
+                reply = line.messages(b) if op == "messages" else line.send(b, kid)
+            except (ValueError, TypeError, OverflowError) as e:
+                return self._send(400, {"status": 400, "message": str(e)})
+            except Exception:
+                log.exception("api %s failed", op)
+                return self._send(500, {"status": 500, "message": "server error"})
+            self._send(200, reply)
 
         def _contacts(self):
             """فهرست داخلی‌ها برای اپ؛ ورود با همان حساب SIP"""
@@ -271,12 +298,15 @@ def make_handler(panel, app_key, gateway, admin=None):
                 return self._send(401, {"status": 401, "message": "invalid SIP login"})
             self._send(200, {"contacts": r})
 
-        def _gateway(self, op):
+        def _gateway(self, op, kid):
             try:
                 n = int(self.headers.get("content-length") or 0)
                 if n < 0 or n > MAX_GW_BODY:
                     raise ValueError("body too large")
-                reply = gateway.handle(op, json.loads(self.rfile.read(n) or b"{}"))
+                b = json.loads(self.rfile.read(n) or b"{}")
+                if op == "poll" and isinstance(b, dict):
+                    gateway.key_seen(kid, b.get("device"))
+                reply = gateway.handle(op, b)
             except (ValueError, TypeError, KeyError, AttributeError, OverflowError) as e:
                 return self._send(400, {"status": 400, "message": "bad request: %s" % e})
             except Exception:
@@ -300,6 +330,8 @@ def main():
     os.makedirs(state_dir, mode=0o700, exist_ok=True)
     panel = Panel(user, pw, state_dir) if user else None
     gateway = Gateway(os.path.join(state_dir, "gateway.db"), int(os.environ.get("GW_KEEP_DAYS", "7")))
+    line = ApiLine(gateway, panel, _clean_body, int(os.environ.get("API_KEEP_DAYS", "30")))
+    line.start()
     admin_pw = os.environ.get("ADMIN_PASSWORD", "").strip()
     pw_file = os.path.join(state_dir, "admin_pw")   # رمزِ تغییریافته در پنل اینجا می‌ماند و بر ADMIN_PASSWORD اولویت دارد
     try:
@@ -324,10 +356,10 @@ def main():
             "rtp": os.environ.get("SIP_RTP", "10000-10100"),
             "gateway_user": os.environ.get("GATEWAY_USER", "gateway"),
         }, gateway.rows)
-    admin = Admin(admin_pw, gateway, panel, _clean_body, pw_file, sip) if admin_pw else None
+    admin = Admin(admin_pw, gateway, panel, line, pw_file, sip) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
-    ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin)).serve_forever()
+    ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin, line)).serve_forever()
 
 
 if __name__ == "__main__":

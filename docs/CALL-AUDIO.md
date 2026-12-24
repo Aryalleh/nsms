@@ -3,17 +3,17 @@
 How to carry the voice of a SIM call from the SIM phone to another device, and how nsms could do it.
 
 - Written: 2026-12-23, against nsms 4.6
-- Status: **feasibility proven on the S25 (2026-12-23).** Both downlink and uplink confirmed live via the probe
-  (`android/tools/shell/ShellAudio.java`) using iTell's Samsung recipe; nothing is in the app yet. See the memory note `call-audio-feasibility`.
+- Status: **works in the app since 4.12**, confirmed on a real call on the S25 (2026-12-23). It was built over SIP, not as the
+  direct link proposed in section 4; see [SIP-GATEWAY.md](SIP-GATEWAY.md) for what exists now. This file is the research behind it.
 - Source: reading the decompiled code of iTell 1.9 (SIM phone) and iTell second 1.7 (answering device),
-  plus itellapp.com. No live call was tested.
+  plus itellapp.com. iTell itself was not tested on a live call.
 
 Labels: **[seen]** = read in iTell's code or site. **[known]** = general Android knowledge, not checked on
 our phones. **[plan]** = our proposal.
 
 ## 1. Short answer
 
-The README says moving call audio to the second phone is impossible without root. That is true for a normal
+Moving call audio to another device without root is impossible for a normal
 app. It is not true for a process started through **ADB**, which runs as the `shell` user. `shell` has audio
 permissions that apps cannot get. Whether it works in both directions depends on the phone.
 
@@ -252,7 +252,7 @@ If step 3 fails but step 2 passes, listen-only is still possible, or use a Bluet
 
 | Phone | Android | Chipset | Downlink | Uplink | Method and format | Uplink works with mic muted |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| Galaxy S25 (SM-S938B) | 17 | Snapdragon | Yes | Yes | `com.android.shell` context, `VOICE_TX` tag, telephony device; 16 kHz mono PCM16 | Yes (4.12) |
 
 ## 6. Risks
 

@@ -1,85 +1,251 @@
 # nsms SIP gateway
 
-Turn the SIM phone into a GSM↔VoIP gateway, with a SIP server on eu-1 and a SIP client inside nsms.
+nsms turns a SIM phone into a line for VoIP users. An Asterisk server on eu-1 connects the VoIP users, the SIM
+phones and any outside SIP providers. Everything is managed from the web panel.
 
-- Written: 2026-12-23, against nsms 4.6
-- Status: **stages 1 to 3 work** (4.12, 2026-12-23): VoIP users and extensions from the admin panel, and calls out through a
-  phone's SIM with sound. Starting the helper without a computer is built but not yet confirmed on a phone.
-- Related: [call audio](CALL-AUDIO.md) (the audio bridge this depends on), memory note `call-audio-feasibility`.
+- Last updated: 2026-12-23, nsms 4.13
+- Related: [call audio](CALL-AUDIO.md) (how the sound of a SIM call is reached), [changelog](../CHANGELOG.md)
 
-## Architecture
+## 1. Status
+
+| Part | Status |
+|---|---|
+| VoIP users, extensions, contact list | Live |
+| Calls out through a phone's SIM, with sound | Confirmed on a real call (4.12: S5e to S25 to a phone number) |
+| App over public TLS + SRTP, or over Tailscale | Live |
+| Several outbound lines with failover | Server live, tested with simulated phones |
+| Incoming SIM calls to VoIP users | Server live, tested with simulated phones. **Not tested on a real phone; needs app 4.13** |
+| Choosing SIM 1 or SIM 2 for a line | Same as above |
+| SIP providers (trunks), UDP and TLS | Tested with the server calling itself. **No real provider tried yet** |
+| Starting the audio helper without a computer | Built. **Pairing never confirmed on a phone** |
+| SMS over SIP | Not started |
+
+Open problems are in [section 10](#10-known-problems-and-open-work).
+
+## 2. How it fits together
 
 ```
-Softphone ──SIP──▶ Asterisk (eu-1) ──SIP──▶ nsms (phone, SIP endpoint) ──▶ places call on the SIM
-                                                     ▲ audio bridged via ShellAudio
-Incoming SIM call ─▶ nsms ─SIP INVITE─▶ Asterisk ─▶ softphone   (downlink→RTP out, RTP in→uplink inject)
-SMS: SIP MESSAGE ◀─▶ Asterisk ◀─▶ nsms ◀─▶ SIM;  API SMS send+receive fully server-side in nsms-inbox
+VoIP user (nsms app or any softphone) ──SIP──▶ Asterisk (eu-1) ──SIP──▶ nsms on the SIM phone ──▶ SIM call
+SIM call comes in ──▶ nsms on the SIM phone ──SIP──▶ Asterisk ──▶ chosen VoIP users ring
+SIP provider ◀──SIP──▶ Asterisk
+nsms panel ──AMI──▶ Asterisk (writes users, lines and routes)
 ```
 
-- The phone is **one SIP endpoint** ("gateway"); softphones are other endpoints.
-- Outbound: a softphone dials a number → Asterisk dialplan routes to the gateway endpoint → nsms dials the
-  number on the SIM and bridges audio.
-- Inbound: a cellular call rings the SIM → nsms sends an INVITE to Asterisk → Asterisk rings the softphone(s).
-- nsms also works as a plain SIP client (app-to-app / softphone calls) with the phone's own mic and speaker.
+There are three kinds of endpoint:
 
-## eu-1 facts (2026-12-23)
+| Kind | In the panel | What it may do |
+|---|---|---|
+| `user` | «کاربر VoIP» | Call extensions and outside numbers; receive calls. Up to 3 devices at once |
+| `phone` | «گوشی سیم‌کارت» | The same, and its SIMs serve as lines. One device |
+| `trunk` | «ارائه‌دهنده SIP دلخواه (ترانک)» | A line only. Its incoming calls can ring users but never dial out |
 
-- Ubuntu 26.04, **1 CPU, ~0.8 GB RAM, ~2.3 GB free disk** — small. Keep Asterisk lean (no big sound packs),
-  expect only a few concurrent calls.
-- Already runs nsms-inbox (127.0.0.1:8091) behind Caddy (443). **Tailscale present: 100.91.61.81.** Public IP
-  87.106.5.192.
-- **Security:** do NOT expose 5060/UDP to the public internet (SIP brute-force). Prefer SIP over **Tailscale**
-  (phone joins the tailnet) or **TLS 5061 + SRTP** with strong per-endpoint passwords and fail2ban. RTP range
-  kept small (e.g. 10000–10100/UDP).
+`gateway` and `test` are base endpoints defined by hand in `pjsip.conf`. The panel cannot change their password or delete them.
 
-## Stages
+## 3. Using the panel
 
-1. **SIP server on eu-1** — Asterisk (PJSIP). A `gateway` endpoint for the phone and a `test` softphone
-   endpoint; a dialplan that sends outbound numbers to the gateway; RTP range; bound to Tailscale/TLS. Managed
-   from the nsms admin panel (simple SIP settings: add/remove endpoints, set the gateway password, see
-   registration status).
-2. **nsms SIP client** — a small pure-Java SIP+RTP stack in the app (no Gradle; Android's `android.net.sip`
-   is gone on the S25). REGISTER, INVITE/200/ACK, BYE, SDP; **G.711 µ-law/A-law** media over RTP/UDP (trivial
-   codec, no encoder dependency). App-to-app calls first, using the phone mic/speaker.
-3. **SIP → SIM outbound** — Asterisk routes an outbound call to the gateway endpoint; nsms answers the SIP leg,
-   places the number on the SIM, and bridges: SIM downlink (ShellAudio `VOICE_DOWNLINK`) → RTP out, RTP in →
-   SIM uplink (ShellAudio `s6` inject). Mute the SIM mic while injecting; restore on hangup/failure.
-4. **SIM → SIP inbound** — incoming cellular call → nsms sends INVITE to Asterisk → softphone rings → bridge.
-5. **SMS over SIP + API SMS server-side** — SIP MESSAGE ↔ SMS; move the API SMS path so send and receive are
-   both handled in nsms-inbox on eu-1 (today the phone sends, the server receives).
+Open `https://eu-1.mfadem.ir/nsms/admin`, tab «دروازه SIP».
 
-## Admin-panel SIP settings (stage 1 UI)
+**Add a VoIP user or SIM phone**
 
-In `/nsms/admin`, a "SIP" section: gateway endpoint username + password, list of softphone endpoints
-(add/remove, each with a password), the RTP/signalling transport in use, and a live registration-status chip
-(is the phone registered?). Writes a config the server renders into Asterisk PJSIP (wizard/realtime or a small
-templated reload), never editing Asterisk files by hand from the browser.
+1. «افزودن», choose the type, enter a name and a username (a lowercase letter first, then lowercase letters, digits, `-` or `_`).
+2. Leave the password empty to have a strong one made. It is **shown only once**.
+3. Leave the extension empty to get the next free one from 201 to 299.
+4. In the nsms app: «دستگاه‌ها», «اسکن QR». In another softphone, enter the shown details by hand.
 
-## How it fits together (4.9)
+**Add a SIP provider**
 
-- Users and phones are `type=wizard` sections in `/etc/asterisk/pjsip_wizard.conf`, written over AMI by `nsms_sip.py`.
-  The AOR must have the same name as the user, which the wizard guarantees.
-- Routing lives in AstDB and is read by `server/nsms-inbox/asterisk/extensions.conf` (installed by hand to
-  `/etc/asterisk/`): `nsms-user/<name>`, `nsms-out/<user>` (a phone, or `none`), `nsms/default-out`.
-- The phone gets the number in the Request-URI. `SimBridge` dials it, waits for the far side to answer, then answers SIP.
-- `ShellBridge` carries the call audio. It runs as the `shell` user from the installed APK, started with
-  `android/tools/bridge.sh` over adb after each phone restart or app update. It listens on 127.0.0.1 only, and its random
-  token reaches the app through a broadcast that only shell and the system may send.
-- Since 4.10 the app connects over public TLS (`eu-1.mfadem.ir:5061`, certificate checked, audio only as SRTP with SDES keys)
-  or over Tailscale UDP. Plain 5060 stays off the public internet.
-- Since 4.11 every user has an internal extension, 201 to 299 (`nsms-ext/<ext>`, `nsms-extof/<name>`). 1xx is left alone because
-  emergency numbers live there. An unknown 2xx is refused and never reaches a SIM. The app gets the list from
-  `POST /nsms/sip/contacts` over HTTPS with its own SIP login.
-- Since 4.11 the phone can start the helper itself (Android 12+): `SelfAdb` pairs once with Wireless debugging (code typed into a
-  notification) and reconnects after each restart. It grants the app `WRITE_SECURE_SETTINGS`, used only to turn Wireless
-  debugging back on. `AdbClient` and `Spake2` are our own code. Real pairing on a phone is **not tested yet**.
-- One SIM call at a time per phone; a call is refused while the owner is on the phone.
-- Confirmed on a real SIM call with 4.12 (S5e to S25 to a phone number, 2026-12-23). 4.11 connected without sound because
-  `AudioRecord` was opened without the `com.android.shell` context. The phone's own microphone is muted during a bridged call and
-  restored afterwards; the SIP page shows a sound report for the last call.
+1. «افزودن», type «ارائه‌دهنده SIP دلخواه (ترانک)».
+2. Enter the provider's server, UDP or TLS, port (default 5060, or 5061 for TLS), username and password.
+3. «شماره‌ای که مخاطب می‌بیند» is the caller number to send. Empty means the username.
+4. Turn on «ثبت‌نام نزد ارائه‌دهنده» unless the provider sends calls to a fixed address. Its list entry then shows whether registration worked.
 
-## New UI
+**Choose the routes**
 
-The UX Pilot redesign (page hQWNOEShi3GO2UslmPC0) includes a **دروازه SIP** screen and a SIP card on
-**دستگاه‌ها**; those drive the in-app SIP client config (server, username, password, port, transport, on/off,
-registration status). Fold the redesign in screen by screen as each stage lands.
+- «مسیرهای پیش‌فرض» sets the default outbound lines, in order, and who rings for incoming calls.
+- Editing a user can give that user their own lines, or no outside calls at all.
+- Editing a phone can set who rings for the whole phone, SIM 1 or SIM 2. Editing a provider sets who rings for it.
+- Until someone is chosen, **every VoIP user rings**.
+- A line that is in use as a route cannot be deleted until the route is changed.
+
+## 4. Call rules
+
+**Internal.** Dial 201 to 299. An unknown extension is refused and never reaches a SIM. 1xx is not used because emergency
+numbers such as 110 and 112 are there.
+
+**Outbound.** The user's own list is used, otherwise the default list. Up to 5 lines, tried in order.
+The next line is tried only if the current one could not take the call: the phone is offline, already busy with
+another call, or the line failed. It is not tried when the person called is busy on a provider line, or does not answer.
+
+**Incoming.** Who rings is looked up in this order: the SIM (`s25.1`), the phone or provider (`s25`), the default,
+then everyone. All chosen users who are online ring at once, for up to 60 seconds.
+
+**A SIM call coming in.** The SIM call is answered only after a VoIP user answers. Until then the phone rings as
+usual and its owner can answer on the phone itself. «تماس‌های ورودی سیم» in the app turns this off; it is on by default.
+
+**One SIM call at a time per phone.** A bridged call is refused while the owner is on the phone.
+
+## 5. The SIM phone
+
+In the app, open «خط SIP», connect the account and turn on the gateway. Pick the outgoing SIM there; a route
+such as `s25.2` overrides it.
+
+The sound of a SIM call needs the **audio helper** (`ShellBridge`), which runs as Android's `shell` user.
+**It must be started again after every phone restart and every app update.** Without it, calls through the SIM do not work.
+
+- With a computer: `android/tools/bridge.sh -s SERIAL` (USB debugging on; `adb devices` lists serials).
+- Without a computer, Android 12 or later: «راه‌اندازی بدون رایانه». Turn on Wireless debugging, choose pairing with a code and
+  type the code into the nsms notification. This is needed once; later starts are meant to be automatic. Not confirmed yet.
+
+During a bridged call the phone's own microphone is muted, and restored afterwards. The SIP page shows a sound
+report for the last call.
+
+How the helper works:
+
+- It is started from the installed APK with `app_process` and listens on 127.0.0.1 only. The app gets its random token through a
+  broadcast that only `shell` and the system may send.
+- Commands: `state`, `ring`, `answer`, `hangup`, `report`, `audio`. There is no general command execution.
+- Recording and playback must both use a context named `com.android.shell`. Without it Android refuses the
+  recorder. That was why 4.11 connected without sound.
+- `SelfAdb` pairs with the phone's own Wireless debugging and grants the app `WRITE_SECURE_SETTINGS`, used only to turn
+  Wireless debugging back on. `AdbClient` and `Spake2` are our own code.
+
+## 6. Server (eu-1)
+
+Ubuntu 26.04, 1 CPU, 0.8 GB RAM, about 2 GB free disk. Expect only a few calls at once. Access: `ssh root@eu-1.mfadem.ir`.
+
+| Port | Reachable from | Use |
+|---|---|---|
+| 443/tcp | Internet | Caddy: panel, contact list, SMS API |
+| 5061/tcp | Internet | SIP over TLS, certificate for `eu-1.mfadem.ir` |
+| 10000–10100/udp | Internet | Call audio (RTP; SRTP for the nsms app) |
+| 5070/udp on 87.106.5.192 | Internet | UDP SIP providers |
+| 5060/udp on 100.91.61.81 | Tailscale only | SIP without TLS |
+| 5038/tcp, 8091/tcp | 127.0.0.1 only | AMI, nsms-inbox |
+| 4569/udp | Listening, unused | IAX2; should be turned off |
+
+**Never open plain 5060 to the internet**; it attracts password guessing. fail2ban watches Asterisk. The provider's cloud
+firewall must also allow the public ports.
+
+| File | Content | Changed by |
+|---|---|---|
+| `/opt/nsms-inbox/` | Panel and API | Deploy |
+| `/etc/nsms-inbox.env` | `APP_KEY`, `ADMIN_PASSWORD`, `AMI_*`, `SIP_*` | By hand |
+| `/etc/asterisk/pjsip.conf` | Transports, base endpoints | By hand |
+| `/etc/asterisk/pjsip_wizard.conf` | Users, phones, trunks | **Panel only** |
+| `/etc/asterisk/extensions.conf` | Copy of `server/nsms-inbox/asterisk/extensions.conf` | Deploy |
+| `/etc/asterisk/nsms-sip.env` | Passwords of the base endpoints (root only) | By hand |
+| `/root/nsms-backup-20261223-205315` | State just before 4.13 | |
+
+`install.sh` installs nsms-inbox only. It does **not** set up Asterisk; on a new server these parts are done by hand:
+
+1. Install Asterisk with PJSIP and set the RTP range in `rtp.conf`.
+2. Define `transport-tls` and `transport-trunk-udp` in `pjsip.conf`; the panel uses these exact names for trunks:
+   ```
+   [transport-trunk-udp]
+   type=transport
+   protocol=udp
+   bind=<public IP>:5070
+   ```
+   A new transport needs an Asterisk **restart**; a reload is not enough.
+3. Add an AMI user in `manager.conf`, bound and permitted to 127.0.0.1, with `system,call,command,reporting,config` for read and write.
+4. Copy `extensions.conf`.
+5. Set in `/etc/nsms-inbox.env`: `AMI_HOST`, `AMI_PORT`, `AMI_USER`, `AMI_PASS`, `SIP_TS_HOST`, `SIP_PUB_HOST`, `SIP_PORT`, `SIP_PORT_TLS`, `SIP_RTP`.
+   Without `AMI_PASS` the SIP part stays off.
+
+## 7. Updating the server
+
+1. Back up `/opt/nsms-inbox`, `extensions.conf`, `pjsip.conf`, `pjsip_wizard.conf` and `gateway.db`.
+2. Copy the files from `server/nsms-inbox/`, and `asterisk/extensions.conf` to `/etc/asterisk/`.
+3. `systemctl restart nsms-inbox`, then `asterisk -rx "dialplan reload"`.
+4. Check that both services are active and the devices registered. If not, restore the backup.
+
+Caddy on this server also serves an unrelated site. Do not touch its block.
+
+## 8. Technical notes
+
+**Routing data (AstDB)**, written by `nsms_sip.py` and read by `extensions.conf`:
+
+| Key | Value |
+|---|---|
+| `nsms-user/<name>` | `user`, `phone` or `trunk` |
+| `nsms-ext/<201-299>`, `nsms-extof/<name>` | Extension to name, and back |
+| `nsms-out/<name>` | `none`, or lines in order: `s25`, `s25.2`, `mytrunk` |
+| `nsms-in/<line>` | `all`, `none`, or users |
+| `nsms/default-out`, `nsms/default-in` | The defaults. `default-in` unset means everyone |
+| `nsms/all-users` | Every `user`, kept up to date by the panel |
+
+AstDB values are kept under 240 characters, which limits very long user lists.
+
+**Dialplan contexts:** `from-internal` (users), `from-gateway` (phones), `from-trunk` (providers, can only ring users), `nsms-ext`,
+`nsms-user`, `nsms-outbound` (failover), `nsms-inbound`.
+
+**Special numbers between server and phone:** `sim2_09121234567` asks the phone to use SIM 2. `in1_09121234567` tells the server
+that SIM 1 is ringing with that caller.
+
+**Things that already cost time**
+
+- The AOR must have the same name as the user, or registration is refused. `type=wizard` guarantees this.
+- AMI `UpdateConfig` escapes `;` itself. Escaping it beforehand broke TLS providers.
+- Extensions, usernames and phone numbers must not overlap: usernames start with a letter.
+
+**App:** pure-Java SIP and RTP in `android/src/ir/nsms/app/sip/`, G.711 only, SRTP with SDES keys over TLS. `SipService` keeps the
+registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` notices a ringing SIM.
+
+**Contact list:** `POST /nsms/sip/contacts` with the app's own SIP username and password. 10 wrong tries block an address for 10 minutes.
+
+## 9. Troubleshooting
+
+| Problem | Check |
+|---|---|
+| Call through the SIM fails or has no sound | Is the helper running? Start it again, then read the sound report on the SIP page |
+| Incoming SIM calls do not ring VoIP users | App 4.13, helper running, gateway and «تماس‌های ورودی سیم» on, line not set to nobody |
+| App does not connect | Server name, TLS or Tailscale choice, password; ports 5061/tcp and 10000–10100/udp |
+| Connected, but silent on a softphone | 10000–10100/udp blocked |
+| Provider not registered | `pjsip show registrations`; username, port, UDP or TLS |
+
+Useful on the server:
+
+```bash
+asterisk -rx "pjsip show contacts"          # who is connected
+asterisk -rx "pjsip show registrations"     # providers
+asterisk -rx "core show channels"           # calls now
+asterisk -rx "database show"                # routes
+journalctl -u nsms-inbox -n 50
+```
+
+SIP answers from this dialplan: 403 = outside calls or incoming calls are set to nobody; 480 = no answer, or nobody to ring is online.
+
+## 10. Known problems and open work
+
+- **TLS certificate copy is not scheduled.** `/usr/local/sbin/nsms-sip-certsync` copies Caddy's renewed certificate to Asterisk, but no cron
+  job or timer runs it. Asterisk's copy ends on **2027-02-11**; after that the app cannot connect over TLS. Until it is
+  scheduled, run it by hand after Caddy renews.
+- **A call can stay open if a device vanishes without hanging up.** `rtp_timeout` is 0, so Asterisk never notices. Two test calls stayed open
+  for 2.5 hours on 2026-12-23. To clear one: `asterisk -rx "channel request hangup <channel>"`.
+- Real incoming SIM call on the S25, including whether the caller number is visible and whether the helper can answer.
+- SIM 1 / SIM 2 choice on a real phone, and the «تماس‌های ورودی سیم» switch.
+- A real SIP provider.
+- Pairing without a computer on the S25.
+- Turn off unused IAX2 (4569/udp).
+- SMS over SIP. (API SMS moved to the server in 4.14, see [API-SMS.md](API-SMS.md).)
+
+### Test for the S25 with 4.13
+
+1. Install 4.13 and start the helper again.
+2. Call the S25 from another phone. The VoIP users should ring with the caller's number.
+3. Answer on the S5e; check sound both ways, then hang up from each side in turn.
+4. Repeat, answering on the S25 itself. The VoIP users should stop ringing.
+5. Call out from the S5e with the route set to `s25.1`, then `s25.2`.
+
+### What was tested for 4.13
+
+On eu-1 with temporary users and simulated devices, since deleted:
+
+| Case | Result |
+|---|---|
+| SIM 1 rings, user answers | Sound both ways, correct caller number |
+| SIM 2 set to nobody | Refused (403) |
+| First line refuses, provider is next | Call goes through the provider, sound both ways |
+| Person called does not answer | Ends (480), no second line tried |
+| Call in from a provider | Chosen user rings, sound both ways |
+| Provider registration over UDP and TLS | Registered |

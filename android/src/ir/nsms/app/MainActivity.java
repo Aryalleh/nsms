@@ -51,7 +51,6 @@ import java.net.URL;
  */
 public class MainActivity extends Activity {
 
-    private static final String API_URL = "https://navaphone.com/sms/api/v2/send/pattern";
     private static final int REQ_CONTACTS = 7;
     private static final int REQ_SMS = 8;
     private static final int REQ_NOTIF = 9;
@@ -688,63 +687,22 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) { }
         }
 
-        /** ارسال درخواست به وب‌سرویس؛ خروجی: {http, body} یا {error} */
+        /** خط API روی سرور nsms-inbox؛ op = messages یا send. خروجی: {http, body} یا {error} */
         @JavascriptInterface
-        public void send(final String body, final String auth, final int id) {
+        public void api(final String baseUrl, final String key, final String op, final String body, final int id) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    String[][] headers = {{"Authorization", auth}};
-                    resolve(id, postJson(API_URL, body, headers));
+                    boolean ok = baseUrl.matches("https?://.*") && op.matches("[a-z]+");
+                    resolve(id, ok ? apiCall(baseUrl, key, op, body) : "{\"error\":\"bad url\"}");
                 }
             }).start();
         }
 
-        /**
-         * پیامک‌های دریافتی خط API از پنل نواتل (همان درخواستی که صفحه «گزارش دریافت» پنل می‌فرستد).
-         * body: {"limit","offset","from_timestamp","to_timestamp"}؛ احراز هویت با کوکی accessToken پنل.
-         * خروجی: {http, body} یا {error}
-         */
-        @JavascriptInterface
-        public void inbox(final String body, final String token, final int id) {
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    resolve(id, postJson(INBOX_URL, body, panelHeaders(token)));
-                }
-            }).start();
-        }
-
-        /**
-         * پیامک‌های دریافتی از سرویس nsms-inbox (server/nsms-inbox)؛ سرویس با نام کاربری و رمز پنل
-         * توکن تازه می‌گیرد. خروجی: {http, body} یا {error}
-         */
-        @JavascriptInterface
-        public void inboxService(final String baseUrl, final String key, final String body, final int id) {
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    String url = baseUrl.replaceAll("/+$", "") + "/inbox";
-                    if (!url.startsWith("https://") && !url.startsWith("http://")) {
-                        resolve(id, "{\"error\":\"bad url\"}");
-                        return;
-                    }
-                    String[][] headers = {{"Authorization", "Bearer " + key}};
-                    resolve(id, postJson(url, body, headers));
-                }
-            }).start();
-        }
-
-        /** تنظیمات دریافت پس‌زمینه: {enabled, mode, svcUrl, svcKey, token, src} */
+        /** تنظیمات دریافت پس‌زمینه: {enabled, svcUrl, svcKey, after} */
         @JavascriptInterface
         public void setInboxConfig(String json) {
             InboxJob.configure(MainActivity.this, json);
-        }
-
-        /** پیامک‌هایی که در خود اپ دریافت شدند دوباره اعلان نشوند */
-        @JavascriptInterface
-        public void inboxSeen(String ulidsJson) {
-            InboxJob.markSeen(MainActivity.this, ulidsJson);
         }
 
         @JavascriptInterface
@@ -766,21 +724,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    static final String PANEL_URL = "https://cp.navatel.ir";
-    static final String INBOX_URL = PANEL_URL + "/api/v2/job/inbounds";
-
-    /** هدرهایی که صفحه «گزارش دریافت» پنل می‌فرستد */
-    static String[][] panelHeaders(String token) {
-        return new String[][]{
-                {"Cookie", "accessToken=" + token},
-                {"x-api-method", "POST"},
-                {"x-api-service", "sms"},
-                {"x-api-timeout", "0"},
-                {"x-api-url", "job/inbounds"},
-                {"x-api-with", "true"},
-                {"Origin", PANEL_URL},
-                {"Referer", PANEL_URL + "/send/report-receive"},
-        };
+    static String apiCall(String baseUrl, String key, String op, String body) {
+        return postJson(baseUrl.replaceAll("/+$", "") + "/api/" + op, body, new String[][]{{"Authorization", "Bearer " + key}});
     }
 
     /** POST JSON؛ خروجی: {http, body} یا {error} */

@@ -21,9 +21,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -37,7 +35,6 @@ public class InboxJob extends JobService {
     static final String PREFS = "inbox";
     static final String CHANNEL = "api_inbox";
     static final long PERIOD_MS = 15 * 60 * 1000L;
-    private static final int MAX_SEEN = 400;
     private static final int MAX_PAGES = 5;
     private static final Object LOCK = new Object();
 
@@ -63,25 +60,19 @@ public class InboxJob extends JobService {
 
     // ------------------------------------------------------------ config
 
-    /** cfg: {enabled, mode: "service"|"token", svcUrl, svcKey, token, src} */
+    /** cfg: {enabled, svcUrl, svcKey, after}؛ after = آخرین تغییری که رابط کاربری از سرور خوانده */
     static void configure(Context ctx, String json) {
         try {
             JSONObject c = new JSONObject(json);
-            SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
-            String oldSig = p.getString("mode", "") + "|" + p.getString("svcUrl", "") + "|" + p.getString("src", "");
-            String mode = c.optString("mode", "");
-            boolean enabled = c.optBoolean("enabled", false) && !mode.isEmpty();
-            SharedPreferences.Editor e = p.edit()
-                    .putBoolean("enabled", enabled)
-                    .putString("mode", mode)
-                    .putString("svcUrl", c.optString("svcUrl", ""))
-                    .putString("svcKey", c.optString("svcKey", ""))
-                    .putString("token", c.optString("token", ""))
-                    .putString("src", c.optString("src", ""));
-            String newSig = mode + "|" + c.optString("svcUrl", "") + "|" + c.optString("src", "");
-            // شروع تازه: پیامک‌های قدیمی اعلان نشوند
-            if (p.getLong("since", 0) == 0 || !newSig.equals(oldSig)) e.putLong("since", System.currentTimeMillis() / 1000);
-            e.apply();
+            String url = c.optString("svcUrl", ""), key = c.optString("svcKey", "");
+            long after = c.optLong("after", 0);
+            synchronized (LOCK) {
+                SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
+                boolean same = url.equals(p.getString("svcUrl", "")) && key.equals(p.getString("svcKey", ""));
+                p.edit().putBoolean("enabled", c.optBoolean("enabled", false)).putString("svcUrl", url).putString("svcKey", key)
+                        .putLong("after", same ? Math.max(after, p.getLong("after", 0)) : after)
+                        .remove("mode").remove("token").remove("src").remove("since").remove("seen").apply();
+            }
             reschedule(ctx);
         } catch (Exception ignored) { }
     }
@@ -103,88 +94,39 @@ public class InboxJob extends JobService {
         try { js.schedule(b.build()); } catch (Exception ignored) { }
     }
 
-    /** پیامک‌هایی که رابط کاربری خودش دیده، دوباره اعلان نشوند. */
-    static void markSeen(Context ctx, String jsonArray) {
-        try {
-            JSONArray a = new JSONArray(jsonArray);
-            synchronized (LOCK) {
-                SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
-                LinkedHashSet<String> seen = loadSeen(p);
-                for (int i = 0; i < a.length(); i++) seen.add(a.getString(i));
-                saveSeen(p.edit(), seen).apply();
-            }
-        } catch (Exception ignored) { }
-    }
-
-    private static LinkedHashSet<String> loadSeen(SharedPreferences p) {
-        String s = p.getString("seen", "");
-        return new LinkedHashSet<>(s.isEmpty() ? new ArrayList<String>() : Arrays.asList(s.split(",")));
-    }
-
-    private static SharedPreferences.Editor saveSeen(SharedPreferences.Editor e, LinkedHashSet<String> seen) {
-        List<String> l = new ArrayList<>(seen);
-        if (l.size() > MAX_SEEN) l = l.subList(l.size() - MAX_SEEN, l.size());
-        StringBuilder sb = new StringBuilder();
-        for (String u : l) { if (sb.length() > 0) sb.append(','); sb.append(u); }
-        return e.putString("seen", sb.toString());
-    }
-
     // ------------------------------------------------------------ fetch
-
-    static String fetchPage(SharedPreferences p, String body) {
-        if ("service".equals(p.getString("mode", ""))) {
-            String url = p.getString("svcUrl", "").replaceAll("/+$", "") + "/inbox";
-            return MainActivity.postJson(url, body, new String[][]{{"Authorization", "Bearer " + p.getString("svcKey", "")}});
-        }
-        return MainActivity.postJson(MainActivity.INBOX_URL, body, MainActivity.panelHeaders(p.getString("token", "")));
-    }
 
     static void runOnce(Context ctx) throws Exception {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!p.getBoolean("enabled", false)) return;
-        long now = System.currentTimeMillis() / 1000;
-        long since = p.getLong("since", now);
-        String src = p.getString("src", "");
+        String url = p.getString("svcUrl", ""), svcKey = p.getString("svcKey", "");
+        long start = p.getLong("after", 0), after = start;
         // key -> پیام‌های جدید آن شماره
         Map<String, List<String>> fresh = new LinkedHashMap<>();
-        List<String> newIds = new ArrayList<>();
-        LinkedHashSet<String> seen;
-        synchronized (LOCK) { seen = loadSeen(p); }
-
-        int offset = 0;
         for (int page = 0; page < MAX_PAGES; page++) {
-            JSONObject body = new JSONObject().put("limit", 100).put("offset", offset)
-                    .put("from_timestamp", since - 3600).put("to_timestamp", now);
-            JSONObject r = new JSONObject(fetchPage(p, body.toString()));
-            if (r.has("error") || r.optInt("http") != 200) return; // دفعه بعد
+            JSONObject r = new JSONObject(MainActivity.apiCall(url, svcKey, "messages", new JSONObject().put("after", after).put("limit", 200).toString()));
+            if (r.optInt("http") != 200) return; // دفعه بعد
             JSONObject j = new JSONObject(r.optString("body", "{}"));
-            if (j.has("status") && j.optInt("status") != 200) return;
-            JSONObject data = j.optJSONObject("data");
-            JSONArray msgs = data == null ? null : data.optJSONArray("messages");
-            int n = msgs == null ? 0 : msgs.length();
-            for (int i = 0; i < n; i++) {
+            JSONArray msgs = j.getJSONArray("messages");
+            for (int i = 0; i < msgs.length(); i++) {
                 JSONObject m = msgs.getJSONObject(i);
-                String ulid = m.optString("ulid", "");
-                if (ulid.isEmpty() || seen.contains(ulid) || newIds.contains(ulid)) continue;
-                if (!src.isEmpty() && !m.optString("phone", "").isEmpty() && !src.equals(m.optString("phone"))) continue;
-                newIds.add(ulid);
-                String key = MainActivity.threadKey(m.optString("src_phone", ""));
+                if (!"in".equals(m.optString("dir"))) continue;
+                String key = MainActivity.threadKey(m.optString("addr", ""));
                 List<String> l = fresh.get(key);
                 if (l == null) { l = new ArrayList<>(); fresh.put(key, l); }
-                l.add(m.optString("message", ""));
+                l.add(m.optString("text", ""));
             }
-            offset += n;
-            if (n == 0 || data == null || offset >= data.optInt("all_count", 0)) break;
+            after = j.getLong("last");
+            if (!j.optBoolean("more")) break;
         }
-
         synchronized (LOCK) {
-            LinkedHashSet<String> s = loadSeen(p);
-            s.addAll(newIds);
-            saveSeen(p.edit(), s).putLong("since", now).apply();
+            // رابط کاربری هم‌زمان خوانده یا سرور عوض شده: چیزی برای اعلان نمانده
+            if (p.getLong("after", 0) != start || !svcKey.equals(p.getString("svcKey", "")) || !url.equals(p.getString("svcUrl", ""))) return;
+            p.edit().putLong("after", after).apply();
         }
-        if (!MainActivity.foreground) {
-            for (Map.Entry<String, List<String>> e : fresh.entrySet()) notify(ctx, e.getKey(), e.getValue(), "خط API");
-        }
+        // بار اول (یا سرور از نو راه افتاده) پیامک‌های قدیمی اعلان نشوند
+        if (start == 0 || after < start || MainActivity.foreground) return;
+        for (Map.Entry<String, List<String>> e : fresh.entrySet()) notify(ctx, e.getKey(), e.getValue(), "خط API");
     }
 
     // ------------------------------------------------------------ notifications
