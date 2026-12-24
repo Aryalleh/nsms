@@ -323,10 +323,10 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 return self._send(502, {"status": 502, "message": "SIP server unreachable"})
             if r is None:
                 return self._send(401, {"status": 401, "message": "invalid SIP login"})
-            self._send(200, {"contacts": r, "lines": lines, "room": True})
+            self._send(200, {"contacts": r, "lines": lines, "room": True, "roomSip": True})
 
         def _room(self):
-            """گفتگوی گروهی اپ: op یکی از list، add (to) و drop (id)؛ ورود با همان حساب SIP"""
+            """گفتگوی گروهی اپ: op یکی از list، add (to، و برای تماس SIP جاری call و peer) و drop (id)؛ ورود با همان حساب SIP"""
             try:
                 n = int(self.headers.get("content-length") or 0)
                 if n < 0 or n > 2000:
@@ -339,7 +339,7 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 if not sip.login(user, b.get("pass"), ip):
                     return self._send(401, {"status": 401, "message": "invalid SIP login"})
                 if op == "add":
-                    sip.room_add(user, b.get("to"))
+                    sip.room_add(user, b.get("to"), b.get("call") or "", b.get("peer") or "")
                 elif op == "drop":
                     sip.room_drop(user, b.get("id"))
                 guests = sip.room_list(user)

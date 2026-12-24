@@ -287,7 +287,7 @@ The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by 
 
 ### Group call
 
-With a server from 4.29 the phone sends `conf:room*` instead: it dials `room*` and sits in a ConfBridge room of its own (`nsms-<user>`). `POST /nsms/sip/room` (`user`, `pass`, `op` = `list`, `add` with `to`, `drop` with `id`) rings the others into it, at most 8, with the lines and rights of that user. `add` works only while the user is in the room. When the user leaves, everybody is put out and calls that still ring are ended. The modules `app_confbridge` and `bridge_softmix` have to be loaded.
+With a server from 4.29 the phone sends `conf:room*` instead: it dials `room*` and sits in a ConfBridge room of its own (`nsms-<user>`). `POST /nsms/sip/room` (`user`, `pass`, `op` = `list`, `add` with `to`, `drop` with `id`) rings the others into it, at most 8, with the lines and rights of that user. `add` works only while the user is in the room. A running SIP call can become a group: `add` then also carries `call` (the SIP Call-ID on the phone) and `peer`, and the server moves both sides into the room with an AMI `Redirect`; `contacts` announces this with `roomSip`. When the user leaves, everybody is put out and calls that still ring are ended. The modules `app_confbridge` and `bridge_softmix` have to be loaded.
 
 ### Transfer
 

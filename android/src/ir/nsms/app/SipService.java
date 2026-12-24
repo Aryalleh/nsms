@@ -49,6 +49,8 @@ public class SipService extends Service {
     private static volatile int endSeq;
     /** نتیجه انتقال همین تماس SIP: «transfer:» یعنی در راه، با کد یعنی رد شد */
     private static volatile String xfer = "";
+    /** تماس SIP جاری به اتاق گروهی سرور برده شده است */
+    private static volatile boolean room;
 
     private SipClient client;
     private String sig = "";
@@ -107,13 +109,13 @@ public class SipService extends Service {
     /** داخلی‌ها از سرور، یا آخرین فهرست ذخیره‌شده (نخ پس‌زمینه) */
     static String contacts(Context c) {
         SharedPreferences p = prefs(c);
-        String h = webHost(c, p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + ",\"room\":" + p.getBoolean("room", false) + "}";
+        String h = webHost(c, p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + ",\"room\":" + p.getBoolean("room", false) + ",\"roomSip\":" + p.getBoolean("roomSip", false) + "}";
         if (!ready(p) || h.isEmpty()) return "{}";
         try {
             JSONObject r = web(p, h, "contacts", new JSONObject());
             if (r.optInt("http") != 200) return old;
             JSONArray lines = r.optJSONArray("lines");      // سرور پیش از 4.17 ندارد
-            p.edit().putString("contacts", r.getJSONArray("contacts").toString()).putString("lines", lines == null ? "[]" : lines.toString()).putBoolean("room", r.optBoolean("room")).apply();
+            p.edit().putString("contacts", r.getJSONArray("contacts").toString()).putString("lines", lines == null ? "[]" : lines.toString()).putBoolean("room", r.optBoolean("room")).putBoolean("roomSip", r.optBoolean("roomSip")).apply();
             return r.toString();
         } catch (Exception e) { return old; }
     }
@@ -123,7 +125,17 @@ public class SipService extends Service {
         SharedPreferences p = prefs(c);
         String h = webHost(c, p);
         if (!ready(p) || h.isEmpty()) return "{}";
-        try { return web(p, h, "room", new JSONObject().put("op", op).put("drop".equals(op) ? "id" : "to", arg)).toString(); } catch (Exception e) { return "{}"; }
+        try {
+            JSONObject q = new JSONObject().put("op", op).put("drop".equals(op) ? "id" : "to", arg);
+            SipService s = self;
+            SipClient cl = s == null ? null : s.client;
+            // بی‌پل یعنی تماس خود SIP است؛ سرور اگر هنوز نبرده باشد هر دو سویش را به اتاق می‌برد
+            String id = "add".equals(op) && cl != null && s.bridge == null && "active".equals(callState) ? cl.callId() : "";
+            if (!id.isEmpty()) q.put("call", id).put("peer", callNumber);
+            JSONObject r = web(p, h, "room", q);
+            if (!id.isEmpty() && r.optInt("http") == 200 && id.equals(cl.callId())) { room = true; changed(); }
+            return r.toString();
+        } catch (Exception e) { return "{}"; }
     }
 
     /** درخواست به سرور nsms با همان حساب SIP؛ کد پاسخ در http است */
@@ -173,7 +185,7 @@ public class SipService extends Service {
             JSONObject o = new JSONObject().put("active", !callState.isEmpty()).put("endSeq", endSeq).put("end", callEnd);
             if (callState.isEmpty()) return o;
             AudioManager am = (AudioManager) c.getSystemService(AUDIO_SERVICE);
-            return o.put("bridge", self != null && self.bridge != null).put("state", callState).put("number", callNumber).put("muted", callMuted).put("canXfer", "active".equals(callState)).put("sipXfer", xfer)
+            return o.put("bridge", self != null && self.bridge != null).put("state", callState).put("number", callNumber).put("muted", callMuted).put("canXfer", "active".equals(callState)).put("sipXfer", xfer).put("room", room)
                     .put("incoming", callIncoming && "ringing".equals(callState))
                     .put("route", DeviceAudio.route(am)).put("routes", new JSONArray(DeviceAudio.routes(am)));
         } catch (JSONException e) { return new JSONObject(); }
@@ -299,7 +311,7 @@ public class SipService extends Service {
                 public void run() {
                     if (client == null || client != owner) return;
                     if ("ended".equals(s)) { endCall(info); return; }
-                    if (callState.isEmpty()) { callMuted = false; xfer = ""; logStart = System.currentTimeMillis(); logTalk = 0; }
+                    if (callState.isEmpty()) { callMuted = false; xfer = ""; room = false; logStart = System.currentTimeMillis(); logTalk = 0; }
                     if ("active".equals(s) && logTalk == 0) logTalk = System.currentTimeMillis();
                     if (info.startsWith("transfer:")) { xfer = info; changed(); return; }
                     callState = s; callIncoming = incoming;

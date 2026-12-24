@@ -78,7 +78,7 @@ public final class SipClient {
     private String regState = "";
     private final Map<String, Req> reqs = new HashMap<>();
     private final Map<String, Call> calls = new HashMap<>();
-    private Call cur;
+    private volatile Call cur;
     /** شماره‌ای که تماس ورودی فعلی برای آن آمده (Request-URI)؛ پیش از onCall نوشته می‌شود */
     public volatile String dialed = "";
 
@@ -113,6 +113,9 @@ public final class SipClient {
             }
         });
     }
+
+    /** شناسه SIP تماس جاری؛ سرور با آن همین تماس را پیدا می‌کند */
+    public String callId() { Call c = cur; return c == null ? "" : c.id; }
 
     public void call(final String number) {
         post(new Runnable() { @Override public void run() { callNow(number); } });

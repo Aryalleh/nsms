@@ -901,14 +901,14 @@ async function sendCallCtl(action) {
 // دادن تماس جاری به یکی از داخلی‌ها
 // «افزودن تماس»: نفر سوم از راه SIP به همین گفتگوی سیم، یا تماس دوم با سیم‌کارت
 // سرور تازه: صاحب گوشی به اتاق خودش روی سرور وصل می‌شود و هر چند نفر (تا ۸) به آن اتاق صدا زده می‌شوند
-const inRoom = (c) => !!(c && c.state && c.state.xfer && c.state.xfer.conf && c.state.xfer.to === 'room');
+const inRoom = (c) => !!(c && c.state && c.sip ? c.state.room : c && c.state && c.state.xfer && c.state.xfer.conf && c.state.xfer.to === 'room');
 let roomBusy = false;
 function setGuests(c, list) {
   const left = (c.guests || []).filter((g) => !list.some((x) => x.id === g.id));
   if (left.length && list.length) snack(left[0].active ? `${guestName(left[0].to)} رفت` : `${guestName(left[0].to)} جواب نداد`);
   c.guests = list;
   if (call === c) renderCall();
-  if (left.length && !list.length && !roomBusy && inRoom(c)) callCtl(c, 'transfer:back').catch(() => {});      // دیگر کسی نیست
+  if (left.length && !list.length && !roomBusy && !c.sip && inRoom(c)) callCtl(c, 'transfer:back').catch(() => {});      // دیگر کسی نیست (تماس SIP را خود سرور تمام می‌کند)
 }
 async function pollRoom() {
   const c = call;
@@ -923,28 +923,28 @@ async function roomOp(c, op, arg) {
   roomBusy = true;
   let r = {};
   try {
-    if (!inRoom(c)) {
+    if (!c.sip && !inRoom(c)) {
       const o = await callCtl(c, 'conf:room*');
       if (!o || !o.ok) throw 0;
       c.guests = [];
     }
-    for (let i = 0; i < 40 && call === c && !(inRoom(c) && c.state.xfer.state === 'active'); i++) { if (i % 3 === 2) pollCall(); await new Promise((d) => setTimeout(d, 200)); }
-    if (call !== c || !inRoom(c)) throw 0;
+    for (let i = 0; !c.sip && i < 40 && call === c && !(inRoom(c) && c.state.xfer.state === 'active'); i++) { if (i % 3 === 2) pollCall(); await new Promise((d) => setTimeout(d, 200)); }
+    if (call !== c || (!c.sip && !inRoom(c))) throw 0;
     r = await callNative('sipRoom', op, arg) || {};
   } catch (e) {}
   roomBusy = false;
   if (call !== c) return;
-  if (r.guests) setGuests(c, r.guests);
+  if (r.guests) { if (c.sip) c.state = { ...c.state, room: true }; setGuests(c, r.guests); }
   else {
     snack(r.message && r.http === 409 ? r.message : 'افزودن به گفتگو انجام نشد');
-    if (inRoom(c) && !(c.guests || []).length) callCtl(c, 'transfer:back').catch(() => {});
+    if (!c.sip && inRoom(c) && !(c.guests || []).length) callCtl(c, 'transfer:back').catch(() => {});
   }
 }
 async function askAdd() {
   const c = call;
   if (!c) return;
   const second = () => native.addCall(), room = inRoom(c);
-  if (!room && (!c.state.canXfer || c.sip || c.gw)) { second(); return; }
+  if (c.sip ? !sipRoom2 || c.state.state !== 'active' : !room && (!c.state.canXfer || c.gw)) { if (!c.sip) second(); return; }
   await Promise.race([loadDir(), new Promise((r) => setTimeout(r, 1500))]);
   if (call !== c || !c.state) return;
   const add = async (to) => {
@@ -966,9 +966,9 @@ async function askAdd() {
     sheet({ title: 'تماس با کدام خط؟', actions: sipLines.map((l) => ({ html: esc(lineName('sip:' + l.id)), run: () => add(to + '*' + l.id) })) });
   };
   sheet({ title: 'افزودن به گفتگو', text: sipRoom || room ? 'همه صدای هم را می‌شنوند. می‌توانید چند نفر اضافه کنید.' : 'نفر سوم صدای هر دو نفر را می‌شنود.', actions: [
-    ...sipDir.filter((x) => !x.me && !(c.guests || []).some((g) => room && g.to === x.ext)).sort((a, b) => b.online - a.online).map((x) => ({ html: esc(x.label || x.name), sub: `داخلی ${toFaDigits(x.ext)} · ${x.online ? 'وصل' : 'آفلاین'}`, disabled: !x.online, run: () => add(x.ext) })),
+    ...sipDir.filter((x) => !x.me && !(c.guests || []).some((g) => room && g.to === x.ext) && !(c.sip && x.ext === c.state.number)).sort((a, b) => b.online - a.online).map((x) => ({ html: esc(x.label || x.name), sub: `داخلی ${toFaDigits(x.ext)} · ${x.online ? 'وصل' : 'آفلاین'}`, disabled: !x.online, run: () => add(x.ext) })),
     { label: 'شماره دیگر با خط SIP', icon: ICON.keypad, run: number },
-    ...(CALL_PAGE && !room ? [{ label: 'تماس دوم با سیم‌کارت', icon: ICON.phone, run: second }] : [])] });
+    ...(CALL_PAGE && !room && !c.sip ? [{ label: 'تماس دوم با سیم‌کارت', icon: ICON.phone, run: second }] : [])] });
 }
 async function askTransfer() {
   const c = call;
@@ -988,7 +988,7 @@ async function askTransfer() {
 }
 
 // ---------------------------------------------------------------- SIP
-let sip = { reg: 'off', call: {} }, sipDir = [], sipLines = [], sipRoom = false;
+let sip = { reg: 'off', call: {} }, sipDir = [], sipLines = [], sipRoom = false, sipRoom2 = false;       // دومی: تماس SIP هم می‌تواند گروهی شود
 // QR پنل مدیریت: حساب SIP، و با g=1 این گوشی خروجی سیم‌کارت می‌شود
 function applySipPayload(text) {
   let p;
@@ -1105,7 +1105,7 @@ async function loadDir() {
   sipDirAt = Date.now();
   const r = await callNative('sipContacts');
   sipDir = Array.isArray(r) ? r : r.contacts || [];
-  sipRoom = !!(r.room && native.sipRoom);
+  sipRoom = !!(r.room && native.sipRoom); sipRoom2 = sipRoom && !!r.roomSip;
   sipLines = (r.lines || []).filter((l) => /^[a-z0-9_.-]{2,40}$/.test(l.id));
   renderDir(); renderCall();
   if (topScreen() === 'dial') renderDialLines();
@@ -1170,7 +1170,7 @@ function callStatusBar(full) {
   callBars = full;
   if (full && native) native.setBars('#0f172a', false); else applyTheme();
 }
-const guestName = (to) => sipName(to) || (isExt(to) ? `داخلی ${toFaDigits(to)}` : state.names[keyOf(to)] || fmtPhone(to));
+const guestName = (to) => to === '0' ? 'شماره پنهان' : sipName(to) || (isExt(to) ? `داخلی ${toFaDigits(to)}` : state.names[keyOf(to)] || fmtPhone(to));
 function renderCall() {
   const el = $('#call-bar');
   if (!call || !call.state) { el.hidden = true; el.innerHTML = ''; callSig = ''; callStatusBar(false); return; }
@@ -1189,39 +1189,39 @@ function renderCall() {
   const x = s.xfer || (s.sipXfer === 'transfer:' ? {} : null), conf = !!(x && x.conf), room = inRoom(call), guests = room ? call.guests || [] : [];
   const xName = x && x.to ? sipName(x.to) || (conf && !isExt(x.to) ? state.names[keyOf(x.to)] || fmtPhone(x.to) : `داخلی ${toFaDigits(x.to)}`) : '';
   if (call.conf && !conf && s.state) snack(call.guests ? 'گفتگوی گروهی تمام شد' : 'نفر سوم در گفتگو نیست');
-  if (!conf) call.guests = null;
+  if (!conf && !room) call.guests = null;
   call.conf = conf;
   if (/^transfer:\d/.test(s.sipXfer || '') && call.xferErr !== s.sipXfer) snack('انتقال انجام نشد');
   call.xferErr = s.sipXfer;
-  const pad = !!call.pad && !s.incoming && !x;
+  const pad = !!call.pad && !s.incoming && !x && !room;
   el.className = call.min ? 'call call--min' : pad ? 'call call--pad' : 'call';
   if (call.min) {
     el.innerHTML = `<button class="call__open" data-min="0" type="button"><b>${esc(name)}</b><small>${status}</small></button>
       ${s.incoming ? `<button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>` : ''}${hang}`;
     return;
   }
-  const spk = s.route === 'speaker', bt = s.route === 'bluetooth', ear = routes.includes('wired') ? 'wired' : 'earpiece', local = CALL_PAGE && s.control !== false, canConf = (CALL_PAGE || call.local) && s.canXfer && !x;
+  const spk = s.route === 'speaker', bt = s.route === 'bluetooth', ear = routes.includes('wired') ? 'wired' : 'earpiece', local = CALL_PAGE && !call.sip && !call.gw && s.control !== false, canConf = call.sip ? sipRoom2 && s.state === 'active' : (CALL_PAGE || call.local) && !call.gw && s.canXfer && !x;
   const B = (attr, icon, label, on, off) => `<button class="cact ${on ? 'on' : ''}" ${attr} type="button" ${off ? 'disabled' : ''}><span class="cbtn ${on ? 'on' : ''}">${icon}</span>${label}</button>`;
   const talk = s.state === 'active', held = s.state === 'held';
   const grid = s.incoming || s.accounts || (x && !conf && (!x.to || x.state === 'active')) ? '' : `<div class="call__ctl">
-      ${local || canConf ? B('data-add', ICON.plus, 'افزودن تماس', false, (x && !(room && x.state === 'active' && guests.length < 8)) || (!talk && !held)) : ''}
+      ${local || canConf ? B('data-add', ICON.plus, 'افزودن تماس', false, (room ? guests.length >= 8 || (x && x.state !== 'active') : !!x) || (!talk && !held)) : ''}
       ${local ? B(`data-a="${held ? 'unhold' : 'hold'}"`, ICON.pause, held ? 'ادامه تماس' : 'نگه داشتن', held, conf || (!held && !(talk && s.canHold))) : ''}
       ${routes.includes('bluetooth') ? B(`data-r="${bt ? ear : 'bluetooth'}"`, ICON.bt, 'بلوتوث', bt) : ''}
-      ${s.canXfer && !x && sipDir.some((d) => !d.me) ? B('data-xfer', ICON.transfer, 'انتقال') : ''}
+      ${s.canXfer && !x && !room && sipDir.some((d) => !d.me) ? B('data-xfer', ICON.transfer, 'انتقال') : ''}
       ${B(`data-r="${spk ? ear : 'speaker'}"`, ICON.speaker, 'بلندگو', spk)}
       ${B(`data-a="${s.muted ? 'unmute' : 'mute'}"`, ICON.mic, 'بی‌صدا', s.muted)}
-      ${B(`data-pad aria-pressed="${pad}"`, ICON.keypad, pad ? 'بستن کلیدها' : 'کلیدها', pad, !talk || conf)}</div>`;
+      ${B(`data-pad aria-pressed="${pad}"`, ICON.keypad, pad ? 'بستن کلیدها' : 'کلیدها', pad, !talk || conf || room)}</div>`;
   el.innerHTML = `<div class="call__top"><button class="call__min" data-min="1" type="button" aria-label="کوچک کردن">${ICON.down}</button>
       ${call.line ? `<span class="call__line">${lineName(call.line)}</span>` : ''}<span></span></div>
-    <div class="call__who"><div class="call__state">${s.incoming ? 'تماس ورودی' : status}</div><h1>${s.conference ? 'تماس کنفرانسی' : esc(name)}</h1>
-      <p>${s.conference ? `${toFaDigits(s.conference)} نفر` : name === fmtPhone(num) ? '' : esc(fmtPhone(num))}</p>${pad || s.other || x ? '' : avatarHtml(key)}</div>
+    <div class="call__who"><div class="call__state">${s.incoming ? 'تماس ورودی' : status}</div><h1>${s.conference ? 'تماس کنفرانسی' : room && call.sip ? 'تماس گروهی' : esc(name)}</h1>
+      <p>${s.conference ? `${toFaDigits(s.conference)} نفر` : name === fmtPhone(num) || (room && call.sip) ? '' : esc(fmtPhone(num))}</p>${pad || s.other || x || room ? '' : avatarHtml(key)}</div>
     ${pad ? `<div class="call__keys" id="call-keys" dir="ltr" aria-live="polite">${toFaDigits((call.keys || '').slice(-16))}</div>
       <div class="dial-pad" dir="ltr">${$('#dial-pad').innerHTML.replace(/data-d=/g, 'data-k=')}</div>` : ''}
     ${call.gw ? `<div class="call__note">صدا و میکروفون این تماس روی «${esc(call.name)}» است</div>` : ''}
     ${s.control === false ? '<div class="call__note">برای کلیدها، بلوتوث و قطع مطمئن، «کنترل تماس» را روی گوشی سیم‌کارت‌دار روشن کنید (صفحهٔ شماره‌گیر)</div>' : ''}
-    ${room ? `<div class="call__xfer call__room"><b>${guests.some((g) => g.active) ? `گفتگوی گروهی، ${toFaDigits(guests.filter((g) => g.active).length + 2)} نفر` : 'در حال زنگ زدن…'}</b>
+    ${room ? `<div class="call__xfer call__room"><b>${guests.some((g) => g.active) ? `گفتگوی گروهی، ${toFaDigits(guests.filter((g) => g.active).length + (call.sip ? 1 : 2))} نفر` : 'در حال زنگ زدن…'}</b>
       ${guests.map((g) => `<div class="guest ${g.active ? 'is-on' : ''}"><i></i><span><b>${esc(guestName(g.to))}</b><small>${g.active ? 'در گفتگو' : 'در حال زنگ…'}</small></span><button type="button" data-drop="${esc(g.id)}" aria-label="حذف ${esc(guestName(g.to))}">${ICON.phone}</button></div>`).join('')}
-      <button type="button" data-a="transfer:back">${guests.length > 1 ? 'قطع همه مهمان‌ها' : guests.length ? 'برگشت به تماس دونفره' : 'لغو'}</button></div>` : conf ? `<div class="call__xfer"><b>${x.state === 'active' ? `گفتگوی سه‌نفره با ${esc(xName)}` : `در حال زنگ زدن به ${esc(xName)}…`}</b>
+      ${call.sip ? '' : `<button type="button" data-a="transfer:back">${guests.length > 1 ? 'قطع همه مهمان‌ها' : guests.length ? 'برگشت به تماس دونفره' : 'لغو'}</button>`}</div>` : conf ? `<div class="call__xfer"><b>${x.state === 'active' ? `گفتگوی سه‌نفره با ${esc(xName)}` : `در حال زنگ زدن به ${esc(xName)}…`}</b>
       <p>${x.state === 'active' ? 'هر سه نفر صدای هم را می‌شنوند.' : 'تا جواب ندهد، خودتان صحبت کنید.'}</p><button type="button" data-a="transfer:back">${x.state === 'active' ? `قطع ${esc(xName)}` : 'لغو'}</button></div>` : x ? `<div class="call__xfer"><b>${!x.to ? 'در حال انتقال…' : x.state === 'active' ? `تماس با ${esc(xName)} است` : `در حال زنگ زدن به ${esc(xName)}…`}</b>
       ${x.to ? `<p>${x.state === 'active' ? 'میکروفون این گوشی بسته است.' : 'تا جواب ندهد، خودتان صحبت کنید.'}</p><button type="button" data-a="transfer:back">${x.state === 'active' ? 'برگرداندن به این گوشی' : 'لغو انتقال'}</button>` : ''}</div>` : ''}
     ${s.accounts ? `<div class="call__xfer">${s.accounts.map((a, i) => `<button type="button" data-a="account:${i}">${esc(a || 'سیم ' + toFaDigits(i + 1))}</button>`).join(' ')}</div>` : ''}

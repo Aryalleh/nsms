@@ -218,8 +218,9 @@ class Sip:
             if re.fullmatch(r"PJSIP/%s-[0-9a-f]{8}" % re.escape(user), f[0]) and f[5] == "ConfBridge":
                 here = True
             m = re.fullmatch(r"Local/([0-9]{10})@nsms-add-[0-9a-f]+;1", f[0])
-            if m:
-                chans[m.group(1)], up[m.group(1)] = f[0], f[5] == "ConfBridge"
+            i = m.group(1) if m else f[2] if f[1] == "nsms-guest" else ""      # دومی: طرف تماس SIP که به اتاق آورده شده
+            if i:
+                chans[i], up[i] = f[0], f[5] == "ConfBridge"
         return here, chans, up
 
     def _guests(self, user):
@@ -229,11 +230,68 @@ class Sip:
         _, chans, up = self._room(user)
         return [{"id": i, "to": to.split("*")[0], "active": up[i]} for i, to in sorted(self._guests(user).items()) if i in chans]
 
-    def room_add(self, user, to):
+    def _move_call(self, user, call_id, peer):
+        """هر دو سوی تماس SIP جاری کاربر را به اتاقش می‌برد؛ call_id شناسه SIP همان تماس روی گوشی است"""
+        if not re.fullmatch(r"[\x21-\x7e]{1,200}", str(call_id or "")):
+            raise SipError("گفتگوی گروهی باز نیست")
+        rows = [ln.split("!") for ln in self.ami.command("core show channels concise").splitlines()]
+        for f in rows:
+            if len(f) < 14 or not f[-2] or not re.fullmatch(r"PJSIP/%s-[0-9a-f]{8}" % re.escape(user), f[0]):
+                continue
+            r = self.ami._run({"Action": "Getvar", "Channel": f[0], "Variable": "CHANNEL(pjsip,call-id)"})
+            if not re.search(r"(?m)^Value: %s\r?$" % re.escape(call_id), r):
+                continue
+            other = [o[0] for o in rows if len(o) >= 14 and o[-2] == f[-2] and o[0] != f[0]]
+            if len(other) != 1 or not re.fullmatch(r"PJSIP/[a-z0-9_-]+-[0-9a-f]{8}", other[0]):
+                break
+            i = self._new_guest(user, peer if re.fullmatch(r"\+?[0-9]{2,20}", str(peer or "")) else "0")
+            r = self.ami._run({"Action": "Redirect", "Channel": f[0], "Context": "nsms-room", "Exten": "join", "Priority": 1,
+                               "ExtraChannel": other[0], "ExtraContext": "nsms-guest", "ExtraExten": i, "ExtraPriority": 1})
+            if "Response: Success" not in r:
+                self._drop("nsms-room", i)
+                break
+            threading.Thread(target=self._room_watch, args=(user, i), daemon=True).start()
+            threading.Thread(target=self._room_empty, args=(user,), daemon=True).start()
+            return
+        raise SipError("این تماس را نمی‌شود گروهی کرد")
+
+    def _new_guest(self, user, to):
+        i, taken = int(time.time()), self._db("nsms-room")       # به ترتیب افزوده شدن
+        while str(i) in taken:
+            i += 1
+        self._put("nsms-room", str(i), user + "/" + to)
+        return str(i)
+
+    def _room_empty(self, user):
+        """اتاقی که از تماس SIP ساخته شده بی‌مهمان معنا ندارد: تماس صاحبش هم تمام شود"""
+        empty = away = 0
+        while empty < 2 and away < 3:
+            time.sleep(2)
+            try:
+                guests = self._guests(user)
+                here, chans, _ = self._room(user)
+                away = 0 if here else away + 1
+                empty = 0 if any(i in chans for i in guests) else empty + 1
+                if empty >= 2 and here:
+                    for ln in self.ami.command("core show channels concise").splitlines():
+                        f = ln.split("!")
+                        if len(f) > 5 and f[1] == "nsms-room" and f[5] == "ConfBridge" and re.fullmatch(r"PJSIP/%s-[0-9a-f]{8}" % re.escape(user), f[0]):
+                            self.ami.command("channel request hangup " + f[0])
+            except (SipError, OSError):
+                time.sleep(3)
+
+    def room_add(self, user, to, call_id="", peer=""):
+        """to را به اتاق کاربر صدا می‌زند؛ با call_id اگر اتاق باز نیست تماس SIP جاری اول به اتاق برده می‌شود"""
         to = str(to or "")
         if not re.fullmatch(r"\+?[0-9]{3,20}(\*[a-z][a-z0-9_.-]{0,40})?", to):
             raise SipError("شماره معتبر نیست")
         with self.lock:
+            if self._db("nsms-extof").get(user) == to:
+                raise SipError("این داخلی خودتان است")
+            if call_id and to.split("*")[0] == str(peer or ""):
+                raise SipError("این شماره در گفتگو هست")
+            if call_id and not self._room(user)[0]:
+                self._move_call(user, call_id, peer)
             for n in range(5):                  # شاید اتاق همین حالا باز شده باشد
                 here, chans, _ = self._room(user)
                 if here:
@@ -249,13 +307,7 @@ class Sip:
                 raise SipError("بیشتر از %d نفر نمی‌شود" % self.ROOM_MAX)
             if to.split("*")[0] in {v.split("*")[0] for v in guests.values()}:
                 raise SipError("این شماره در گفتگو هست")
-            if self._db("nsms-extof").get(user) == to:
-                raise SipError("این داخلی خودتان است")
-            i, taken = int(time.time()), self._db("nsms-room")       # به ترتیب افزوده شدن
-            while str(i) in taken:
-                i += 1
-            i = str(i)
-            self._put("nsms-room", i, user + "/" + to)
+            i = self._new_guest(user, to)
             self.ami.command("channel originate Local/%s@nsms-add/n extension %s@nsms-guest" % (i, i))
             for n in range(10):                 # originate زودتر از ساخته شدن کانال برمی‌گردد؛ بدون صبر، افزودن بعدی این ردیف را رفته می‌داند
                 if i in self._room(user)[1]:

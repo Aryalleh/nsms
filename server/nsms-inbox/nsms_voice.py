@@ -228,7 +228,7 @@ class Voice:
         for r in csv.reader(io.StringIO(text)):
             if len(r) < 17:
                 continue
-            acct, src, dst, ctx, _, chan, dchan, app, _, start, _, _, dur, bill, disp, _, uid = r[:17]
+            acct, src, dst, ctx, _, chan, dchan, app, data, start, _, _, dur, bill, disp, _, uid = r[:17]
             kind, _, line = acct.partition(":")
             if kind not in ("in", "out", "int"):
                 kind = {"nsms-user": "int", "nsms-outbound": "out", "nsms-inbound": "in"}.get(ctx)
@@ -238,8 +238,16 @@ class Voice:
                 ts, dur, bill = int(time.mktime(time.strptime(start, "%Y-%m-%d %H:%M:%S"))) * 1000, int(dur), int(bill)
             except ValueError:
                 continue
-            what = "vm" if ctx == "nsms-vm" else "menu" if ctx == "nsms-menu" else ""
-            c = {"ts": ts, "kind": kind, "line": line, "from": name(chan) if kind != "in" else src, "answered": disp == "ANSWERED",
+            room = ctx in ("nsms-room", "nsms-guest")       # گفتگوی گروهی: dst این‌جا شماره داخلی اتاق است، نه مقصد تماس
+            if room and app != "Dial":
+                if not chan.startswith("PJSIP/") or (ctx == "nsms-guest" and uid not in calls):      # پای مهمان؛ تماسش ردیف خودش را دارد
+                    continue
+                dst = dchan = ""
+            elif room:
+                m = re.match(r"PJSIP/(?:sim[12]_)?([+0-9]+)@", data)
+                dst = m.group(1) if m else ""
+            what = "group" if room else "vm" if ctx == "nsms-vm" else "menu" if ctx == "nsms-menu" else ""
+            c = {"ts": ts, "kind": kind, "line": line, "from": name(chan) or src if kind != "in" else src, "answered": disp == "ANSWERED",
                  "to": dst.split("*")[0] if kind == "out" else name(dchan) or ("" if kind == "in" else dst), "what": what,
                  "seconds": bill if disp == "ANSWERED" else 0}
             old = calls.get(uid)            # one call can have several rows: a group that rings, a second line, a menu
