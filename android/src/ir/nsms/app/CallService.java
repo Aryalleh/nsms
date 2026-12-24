@@ -9,6 +9,8 @@ import android.os.Handler;
 import android.telecom.Call;
 import android.telecom.CallAudioState;
 import android.telecom.InCallService;
+import android.telecom.PhoneAccountHandle;
+import android.telecom.TelecomManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -17,8 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * برنامه تلفن پیش‌فرض بودن به ما اجازه می‌دهد خروجی صدا را عوض کنیم (گوشی/اسپیکر/بلوتوث)، بی‌صدا کنیم و تماس را قطع کنیم.
- * فقط وقتی کاربر nsms را «برنامه تلفن پیش‌فرض» کند سیستم این سرویس را وصل می‌کند؛ وگرنه self برابر null می‌ماند.
+ * این سرویس به ما اجازه می‌دهد خروجی صدا را عوض کنیم (گوشی/اسپیکر/بلوتوث)، بی‌صدا کنیم و تماس را قطع کنیم.
+ * سیستم آن را فقط با اجازه MANAGE_ONGOING_CALLS وصل می‌کند (کمک‌کننده صدا یا adb می‌دهد) و صفحه تماس خود گوشی می‌ماند؛ وگرنه self برابر null می‌ماند.
  */
 public class CallService extends InCallService {
 
@@ -31,20 +33,39 @@ public class CallService extends InCallService {
         @Override public void onDetailsChanged(Call c, Call.Details d) { changed(); }
     };
 
-    @Override public void onCreate() { super.onCreate(); self = this; }
-    @Override public void onDestroy() { self = null; super.onDestroy(); }
+    // هر دو سرویس تماس ممکن است هم‌زمان وصل باشند؛ PhoneService مقدم است
+    @Override public void onCreate() { super.onCreate(); if (self == null || this instanceof PhoneService) self = this; }
+    @Override public void onDestroy() { if (self == this) self = null; super.onDestroy(); }
 
     @Override public void onCallAdded(Call call) { calls.add(call); call.registerCallback(cb); changed(); }
-    @Override public void onCallRemoved(Call call) { call.unregisterCallback(cb); calls.remove(call); changed(); }
+    @Override public void onCallRemoved(Call call) { call.unregisterCallback(cb); calls.remove(call);
+        if (self == this && calls.size() == 1 && calls.get(0).getState() == Call.STATE_HOLDING) calls.get(0).unhold();      // تماس نگه‌داشته‌شده برمی‌گردد
+        changed();
+    }
     @Override public void onCallAudioStateChanged(CallAudioState s) { changed(); }
 
-    private void changed() {
+    void changed() {
         Telephony.REV.incrementAndGet();
         Runnable r = onChange;
         if (r != null) r.run();
     }
 
-    private Call primary() {
+    Call ringing() {
+        for (Call c : calls) if (c.getState() == Call.STATE_RINGING) return c;
+        return null;
+    }
+
+    static String number(Call c) {
+        return c == null || c.getDetails() == null || c.getDetails().getHandle() == null ? "" : String.valueOf(c.getDetails().getHandle().getSchemeSpecificPart());
+    }
+
+    /** سیم‌هایی که با آن‌ها می‌شود این تماس را گرفت، وقتی سیستم از ما می‌پرسد */
+    private List<PhoneAccountHandle> accounts() {
+        try { return ((TelecomManager) getSystemService(TELECOM_SERVICE)).getCallCapablePhoneAccounts(); }
+        catch (SecurityException e) { return new ArrayList<>(); }
+    }
+
+    Call primary() {
         Call active = null, ringing = null, other = null;
         for (Call c : calls) {
             int st = c.getState();
@@ -70,13 +91,21 @@ public class CallService extends InCallService {
             if ((mask & CallAudioState.ROUTE_WIRED_HEADSET) != 0) routes.put("wired");
             String rt = route == CallAudioState.ROUTE_SPEAKER ? "speaker" : route == CallAudioState.ROUTE_BLUETOOTH ? "bluetooth"
                     : route == CallAudioState.ROUTE_WIRED_HEADSET ? "wired" : "earpiece";
-            String num = "";
-            if (c != null && c.getDetails() != null && c.getDetails().getHandle() != null)
-                num = c.getDetails().getHandle().getSchemeSpecificPart();
+            String num = number(c);
             int st = c == null ? Call.STATE_DISCONNECTED : c.getState();
-            String sn = st == Call.STATE_RINGING ? "ringing" : st == Call.STATE_DIALING || st == Call.STATE_CONNECTING ? "dialing"
+            String sn = st == Call.STATE_SELECT_PHONE_ACCOUNT ? "select" : st == Call.STATE_RINGING ? "ringing" : st == Call.STATE_DIALING || st == Call.STATE_CONNECTING ? "dialing"
                     : st == Call.STATE_HOLDING ? "held" : st == Call.STATE_DISCONNECTED ? "ended" : "active";
-            return new JSONObject().put("active", true).put("control", true).put("state", sn).put("number", num)
+            JSONObject o = new JSONObject();
+            if (st == Call.STATE_SELECT_PHONE_ACCOUNT) {
+                JSONArray l = new JSONArray();
+                TelecomManager tm = (TelecomManager) s.getSystemService(TELECOM_SERVICE);
+                for (PhoneAccountHandle h : s.accounts()) l.put(tm.getPhoneAccount(h) == null ? "" : String.valueOf(tm.getPhoneAccount(h).getLabel()));
+                o.put("accounts", l);
+            }
+            for (Call x : s.calls) if (x != c && x.getState() != Call.STATE_DISCONNECTED && x.getParent() == null)
+                o.put("other", new JSONObject().put("number", number(x)).put("ringing", x.getState() == Call.STATE_RINGING));
+            if (st == Call.STATE_ACTIVE && c.getDetails() != null) o.put("since", c.getDetails().getConnectTimeMillis());
+            return o.put("active", true).put("control", true).put("state", sn).put("number", num)
                     .put("route", rt).put("routes", routes).put("muted", as != null && as.isMuted())
                     .put("incoming", st == Call.STATE_RINGING);
         } catch (Exception e) {
@@ -110,6 +139,23 @@ public class CallService extends InCallService {
             if ("answer".equals(action)) { if (c != null && c.getState() == Call.STATE_RINGING) c.answer(0); return true; }
             if ("mute".equals(action)) { s.setMuted(true); return true; }
             if ("unmute".equals(action)) { s.setMuted(false); return true; }
+            if ("answerRinging".equals(action) || "rejectRinging".equals(action)) {
+                Call r = s.ringing();
+                if (r == null) return false;
+                if ("answerRinging".equals(action)) r.answer(0); else r.reject(false, null);
+                return true;
+            }
+            if ("swap".equals(action)) {
+                for (Call x : s.calls) if (x != c && x.getState() == Call.STATE_HOLDING) { x.unhold(); return true; }
+                return false;
+            }
+            if (action.matches("account:[0-9]")) {
+                List<PhoneAccountHandle> l = s.accounts();
+                int i = action.charAt(8) - '0';
+                if (c == null || c.getState() != Call.STATE_SELECT_PHONE_ACCOUNT || i >= l.size()) return false;
+                c.phoneAccountSelected(l.get(i), false);
+                return true;
+            }
             if (action.startsWith("dtmf:")) return action.matches("dtmf:[0-9*#]") && key(c, action.charAt(5));
             int route = "speaker".equals(action) ? CallAudioState.ROUTE_SPEAKER
                     : "bluetooth".equals(action) ? CallAudioState.ROUTE_BLUETOOTH

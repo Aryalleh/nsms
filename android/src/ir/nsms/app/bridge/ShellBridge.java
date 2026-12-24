@@ -53,6 +53,8 @@ public final class ShellBridge {
         Object at = Class.forName("android.app.ActivityThread").getMethod("systemMain").invoke(null);
         ctx = new ShellContext((Context) at.getClass().getMethod("getSystemContext").invoke(at));
         am = audioManager();
+        // کنترل تماس سیم (قطع، بی‌صدا، کلیدها) بدون عوض کردن برنامه تلفن گوشی
+        try { exec("appops", "set", "ir.nsms.app", "MANAGE_ONGOING_CALLS", "allow"); } catch (Exception e) { System.out.println("no call control: " + root(e)); }
         ServerSocket srv = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
         exec("am", "broadcast", "-n", "ir.nsms.app/.BridgeReceiver", "--es", "token", t.toString(), "--ei", "port", String.valueOf(srv.getLocalPort()));
         System.out.println("nsms bridge ready on port " + srv.getLocalPort());

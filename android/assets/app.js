@@ -74,7 +74,11 @@ const state = (() => {
   return s;
 })();
 let saveTimer = 0;
+// صفحه تماس سیم‌کارت (CallActivity): فقط بخش تماس، بدون پیام‌ها و بدون نوشتن در حافظه مشترک
+const CALL_PAGE = location.hash === '#call';
+document.body.classList.toggle('call-page', CALL_PAGE);
 function save(now) {
+  if (CALL_PAGE) return;
   clearTimeout(saveTimer);
   const run = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } };
   now ? run() : (saveTimer = setTimeout(run, 150));
@@ -122,7 +126,7 @@ const isMobile = (k) => /^09\d{9}$/.test(k);
 const canReply = (k) => /^\d{3,15}$/.test(k);
 function fmtPhone(k) {
   if (isMobile(k)) return LTR(toFaDigits(k.replace(/^(\d{4})(\d{3})(\d{4})$/, '$1 $2 $3')));
-  if (/^\d+$/.test(k)) return LTR(toFaDigits(k));
+  if (/^\+?\d+$/.test(k)) return LTR(toFaDigits(k));
   return k;
 }
 const displayName = (k) => state.names[k] || fmtPhone(k);
@@ -293,6 +297,8 @@ window.__nsms = {
   },
   back() { return goBack() ? 'true' : 'false'; },
   smsChanged() { loadSms(); },
+  callChanged() { callChanged(); },
+  dial(n) { closeOverlays(); go('dial'); dialBuf = n; renderDial(); },
   inboxNew() { fetchInbox(false); },
   resumed() { refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'devices') loadLinkInfo(); },
   open(key) {
@@ -315,6 +321,7 @@ function callNative(method, ...args) {
 }
 
 async function refreshLines(info) {
+  if (CALL_PAGE) return;
   if (!native) return;
   const r = info || await callNative('simInfo');
   perm = r.perm || perm;
@@ -445,6 +452,7 @@ async function gwSend(m) {
 
 let linkBusy = false, linkTick = 0, linkState = '';
 async function fetchLink(manual) {
+  if (CALL_PAGE) return;
   if (!native || !native.linkCall || !state.settings.link.use || linkBusy) return;
   linkBusy = true;
   try {
@@ -715,6 +723,7 @@ function applyApiMessage(m) {
 }
 
 async function fetchInbox(manual) {
+  if (CALL_PAGE) return;
   if (!native || !svcReady() || inboxBusy) {
     if (manual && !svcReady()) snack('ابتدا آدرس و کلید سرویس را وارد کنید');
     return;
@@ -811,12 +820,29 @@ async function startCall(number, line) {
   } else {
     const r = await callNative('placeCall', simOf(line).subId, number);
     if (r.code < 0) { snack(r.code === -2 ? 'اجازه تماس داده نشده' : 'تماس برقرار نشد'); return; }
+    if (perm.phoneApp) return;      // صفحه تماس جداگانه باز می‌شود
     call = { local: true, line, name: displayName(number), state: { active: true, state: 'dialing', number, routes: ['earpiece', 'speaker'] } };
     renderCall();
     pollCall();
   }
 }
+// صفحه تماس جداگانه: هر تماس سیم‌کارت، ورودی یا خروجی، تا وقتی هست
+async function callChanged() {
+  if (!CALL_PAGE) return;
+  clearTimeout(callChanged.timer);
+  let r = {};
+  try { r = await callNative('callState'); } catch (e) {}
+  if (r.active) {
+    if (!call || call.num !== r.number) call = { local: true, name: '', num: r.number };
+    if (r.since > 0) call.since = r.since;
+    call.state = r;
+    renderCall();
+  }
+  clearTimeout(callChanged.timer);
+  callChanged.timer = setTimeout(callChanged, 1500);
+}
 async function pollCall() {
+  if (CALL_PAGE) { callChanged(); return; }
   if (!call) return;
   clearTimeout(call.timer);
   let r;
@@ -844,7 +870,7 @@ function sendKey(k) {
     if (call !== c) return;
     let r = {};
     try { r = await callCtl(c, 'dtmf:' + k); } catch (e) {}
-    if (r && (r.ok === false || r.error)) snack(c.state && c.state.control === false ? 'برای زدن کلید، nsms باید روی گوشی سیم‌کارت‌دار «برنامه تلفن پیش‌فرض» باشد' : 'کلید فرستاده نشد');
+    if (r && (r.ok === false || r.error)) snack(c.state && c.state.control === false ? 'برای زدن کلید، «کنترل تماس» باید روی گوشی سیم‌کارت‌دار روشن باشد' : 'کلید فرستاده نشد');
   });
 }
 const callCtl = (c, action) => (c.sip ? callNative('sipControl', action) : c.local ? callNative('callControl', action)
@@ -857,7 +883,7 @@ async function sendCallCtl(action) {
     if (!m.granted) snack('بدون اجازهٔ میکروفون، طرف مقابل صدای شما را نمی‌شنود');
   }
   const send = () => callCtl(c, action);
-  if (action === 'hangup') { call = null; renderCall(); try { await send(); } catch (e) {} return; }
+  if (action === 'hangup' && !CALL_PAGE) { call = null; renderCall(); try { await send(); } catch (e) {} return; }
   try { await send(); } catch (e) {}
   setTimeout(pollCall, 250);
 }
@@ -1029,8 +1055,10 @@ function renderDialLines() {
   $('#dial-noline').hidden = lines.length > 0;
   $('#dial-pad-wrap').hidden = lines.length === 0;
 }
-function openDial() { dialBuf = ''; renderDial(); renderDialLines(); renderDir(); loadDir(); }
-const CALL_STATE = { dialing: 'در حال تماس…', ringing: 'زنگ می‌خورد…', active: 'در حال مکالمه', held: 'در انتظار', ended: 'پایان یافت' };
+function openDial() {
+  $('#dial-setdefault').hidden = !(native && native.requestPhoneApp && sims.length && perm.phoneApp === false);
+  dialBuf = ''; renderDial(); renderDialLines(); renderDir(); loadDir(); }
+const CALL_STATE = { select: 'با کدام سیم؟', dialing: 'در حال تماس…', ringing: 'زنگ می‌خورد…', active: 'در حال مکالمه', held: 'در انتظار', ended: 'پایان یافت' };
 let callSig = '', callBars = false;
 function callTime() {
   if (!call || !call.since) return '';
@@ -1047,15 +1075,15 @@ function renderCall() {
   const el = $('#call-bar');
   if (!call || !call.state) { el.hidden = true; el.innerHTML = ''; callSig = ''; callStatusBar(false); return; }
   const s = call.state, routes = s.routes || ['earpiece', 'speaker'];
-  // بدون «برنامه تلفن پیش‌فرض»، اندروید شروع مکالمه را نمی‌گوید؛ پس زمان‌سنج گمراه‌کننده نشان نمی‌دهیم
+  // بدون «کنترل تماس»، اندروید شروع مکالمه را نمی‌گوید؛ پس زمان‌سنج گمراه‌کننده نشان نمی‌دهیم
   if (s.state === 'active' && s.control !== false && !call.since) call.since = Date.now();
   el.hidden = false;
   callStatusBar(!call.min);
   const sig = JSON.stringify([call.name, call.min, call.pad, s]);
   if (sig === callSig) return;   // فقط وقتی چیزی عوض شد دوباره بساز تا دکمه زیر انگشت ناپدید نشود
   callSig = sig;
-  const num = s.number || '', key = keyOf(num), name = sipName(num) || state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num);
-  const status = call.since ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
+  const num = normPhone(s.number || '') || s.number || '', key = keyOf(num), name = sipName(num) || state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num) || 'شماره پنهان';
+  const status = call.since && s.state === 'active' ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
   const hang = `<button class="cbtn cbtn--end" data-a="hangup" type="button" aria-label="قطع">${ICON.phone}</button>`;
   // sipXfer: «transfer:» در راه، با کد یعنی سرور نپذیرفت
   const x = s.xfer || (s.sipXfer === 'transfer:' ? {} : null), xName = x && x.to ? sipName(x.to) || `داخلی ${toFaDigits(x.to)}` : '';
@@ -1078,10 +1106,14 @@ function renderCall() {
       <div class="dial-pad" dir="ltr">${$('#dial-pad').innerHTML.replace(/data-d=/g, 'data-k=')}</div>` : ''}
     ${routes.length > 2 ? `<div class="call__routes">${routes.map((r) => `<button class="${s.route === r ? 'on' : ''}" data-r="${esc(r)}" type="button">${NAMES[r] || esc(r)}</button>`).join('')}</div>` : ''}
     ${call.gw ? `<div class="call__note">صدا و میکروفون این تماس روی «${esc(call.name)}» است</div>` : ''}
-    ${s.control === false ? '<div class="call__note">برای بلوتوث و قطع مطمئن، nsms را روی گوشی سیم‌کارت‌دار «برنامه تلفن پیش‌فرض» کنید</div>' : ''}
+    ${s.control === false ? '<div class="call__note">برای کلیدها، بلوتوث و قطع مطمئن، «کنترل تماس» را روی گوشی سیم‌کارت‌دار روشن کنید (صفحهٔ شماره‌گیر)</div>' : ''}
     ${x ? `<div class="call__xfer"><b>${!x.to ? 'در حال انتقال…' : x.state === 'active' ? `تماس با ${esc(xName)} است` : `در حال زنگ زدن به ${esc(xName)}…`}</b>
       ${x.to ? `<p>${x.state === 'active' ? 'میکروفون این گوشی بسته است.' : 'تا جواب ندهد، خودتان صحبت کنید.'}</p><button type="button" data-a="transfer:back">${x.state === 'active' ? 'برگرداندن به این گوشی' : 'لغو انتقال'}</button>` : ''}</div>` : ''}
-    ${s.incoming || (x && (!x.to || x.state === 'active')) ? '' : `<div class="call__ctl"><div><button class="cbtn ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button" aria-label="بی‌صدا">${ICON.mic}</button>بی‌صدا</div>
+    ${s.accounts ? `<div class="call__xfer">${s.accounts.map((a, i) => `<button type="button" data-a="account:${i}">${esc(a || 'سیم ' + toFaDigits(i + 1))}</button>`).join(' ')}</div>` : ''}
+    ${s.other ? `<div class="call__xfer"><b>${esc(state.names[keyOf(s.other.number)] || fmtPhone(keyOf(s.other.number)) || 'شماره پنهان')}</b>
+      <p>${s.other.ringing ? 'هم‌زمان زنگ می‌زند. با پاسخ دادن، تماس فعلی منتظر می‌ماند.' : 'منتظر است'}</p>
+      ${s.other.ringing ? '<button type="button" data-a="answerRinging">پاسخ</button> <button type="button" class="no" data-a="rejectRinging">رد</button>' : '<button type="button" data-a="swap">رفتن به این تماس</button>'}</div>` : ''}
+    ${s.incoming || s.accounts || (x && (!x.to || x.state === 'active')) ? '' : `<div class="call__ctl"><div><button class="cbtn ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button" aria-label="بی‌صدا">${ICON.mic}</button>بی‌صدا</div>
       <div><button class="cbtn ${pad ? 'on' : ''}" data-pad type="button" aria-label="صفحه‌کلید" aria-pressed="${pad}" ${s.state === 'active' ? '' : 'disabled'}>${ICON.keypad}</button>کلیدها</div>
       <div><button class="cbtn ${spk ? 'on' : ''}" data-r="${spk ? 'earpiece' : 'speaker'}" type="button" aria-label="بلندگو">${ICON.speaker}</button>بلندگو</div>
       ${s.canXfer && !x && sipDir.some((d) => !d.me) ? `<div><button class="cbtn" data-xfer type="button" aria-label="انتقال">${ICON.transfer}</button>انتقال</div>` : ''}</div>`}
@@ -1095,6 +1127,7 @@ $('#call-bar').addEventListener('click', (e) => {
   else if (e.target.closest('[data-xfer]')) askTransfer();
   else if (e.target.closest('[data-pad]')) { if (call) { call.pad = !call.pad; renderCall(); } }
   else if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
+  else if (m && CALL_PAGE) native.hideCall();
   else if (m && call) { call.min = m.dataset.min === '1'; renderCall(); }
 });
 $('#th-call').addEventListener('click', () => askCallLine(current));
@@ -1776,6 +1809,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) save(true);
   else { refreshLines(); fetchInbox(false); fetchLink(false); }
 });
+function startApp() {
 renderList();
 loadSip();
 fetchInbox(false);
@@ -1798,6 +1832,8 @@ refreshLines().then(() => {
     requestPerms();
   }
 });
+}
+if (CALL_PAGE) { loadSip(); callChanged(); } else startApp();
 
 $('#link-scan').addEventListener('click', openScanner);
 $('#scan-close').addEventListener('click', stopScanner);
@@ -1817,7 +1853,7 @@ $('#dial-lines').addEventListener('click', (e) => {
 });
 $('#dial-who').addEventListener('click', (e) => { if (e.target.dataset.k) { dialBuf = e.target.dataset.k; renderDial(); } });
 onLongPress($('#dial-pad'), '[data-d="0"]', () => { if (dialBuf.length < 20) { dialBuf += '+'; renderDial(); } });
-$('#dial-setdefault').addEventListener('click', () => { if (native && native.requestDialer) native.requestDialer(); });
+$('#dial-setdefault').addEventListener('click', () => native.requestPhoneApp());
 
 // با باز شدن صفحه‌کلید نوار پایین کنار برود
 let fullH = innerHeight;

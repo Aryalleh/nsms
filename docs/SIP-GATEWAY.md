@@ -274,7 +274,7 @@ registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` noti
 
 ### Keys during a call
 
-The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by an 80 ms gap; if the other side has no `telephone-event`, the tone goes into the sound. A gateway phone that receives a key plays it through the mobile network if nsms is its default phone app, else as a tone in the sound of the SIM call.
+The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by an 80 ms gap; if the other side has no `telephone-event`, the tone goes into the sound. A gateway phone that receives a key plays it through the mobile network if nsms may control calls (`MANAGE_ONGOING_CALLS`, granted by the sound helper), else as a tone in the sound of the SIM call.
 
 ### Transfer
 

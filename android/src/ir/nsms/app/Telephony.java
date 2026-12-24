@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * تماس صوتی: شماره‌گیری با سیم‌کارت انتخابی و وضعیت تماس. کنترل کامل خروجی (گوشی/اسپیکر/بلوتوث، قطع) از CallService
- * می‌آید و فقط وقتی nsms «برنامه تلفن پیش‌فرض» باشد کار می‌کند؛ وگرنه فقط روشن/خاموش کردن اسپیکر به‌صورت تقریبی ممکن است.
+ * می‌آید و فقط با اجازه MANAGE_ONGOING_CALLS کار می‌کند؛ وگرنه فقط روشن/خاموش کردن اسپیکر به‌صورت تقریبی ممکن است.
  */
 final class Telephony {
 
@@ -103,12 +103,30 @@ final class Telephony {
             if ("earpiece".equals(action)) { am.setSpeakerphoneOn(false); return true; }
             if ("mute".equals(action)) { am.setMicrophoneMute(true); return true; }
             if ("unmute".equals(action)) { am.setMicrophoneMute(false); return true; }
-            return false;    // قطع، پاسخ و بلوتوث فقط با برنامه تلفن پیش‌فرض
+            return false;    // قطع، پاسخ و بلوتوث فقط با CallService
         } catch (Exception e) { return false; }
     }
 
+    /** اجازه کنترل تماس‌های سیم (MANAGE_ONGOING_CALLS)؛ با آن سیستم هنگام هر تماس CallService را وصل می‌کند */
+    static boolean controlled(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return false;
+        try {
+            android.app.AppOpsManager ops = (android.app.AppOpsManager) c.getSystemService(Context.APP_OPS_SERVICE);
+            return ops.unsafeCheckOpNoThrow("android:manage_ongoing_calls", android.os.Process.myUid(), c.getPackageName()) == android.app.AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) { return false; }
+    }
+
+    /** nsms برنامه تلفن پیش‌فرض گوشی است؟ */
+    static boolean phoneApp(Context c) {
+        if (Build.VERSION.SDK_INT < 23) return false;
+        TelecomManager tm = (TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
+        return tm != null && c.getPackageName().equals(tm.getDefaultDialerPackage());
+    }
+
+    static boolean inCall() { return CallService.self != null && CallService.state().optBoolean("active"); }
+
     static JSONObject caps(Context c) {
-        try { return new JSONObject().put("call", canCall(c)).put("control", CallService.self != null); }
+        try { return new JSONObject().put("call", canCall(c)).put("control", CallService.self != null || controlled(c) || phoneApp(c)); }
         catch (Exception e) { return new JSONObject(); }
     }
 }

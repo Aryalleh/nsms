@@ -2,6 +2,17 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.25 (2026-12-24, app only)
+
+- nsms can be the default phone app. It then shows its own call screen instead of the phone's, also over the lock screen, with an incoming-call notification, call waiting, holding, choice of the SIM and the proximity sensor. The phone still does the ringing
+- The call screen (`CallActivity`) contains only the call, so no messages can be seen on a locked phone
+- Tapping a phone number in another app opens it in the dial pad
+
+## 4.24 (2026-12-24, app only)
+
+- Control of SIM calls (hang up, mute, sound output, keypad) now uses the permission `MANAGE_ONGOING_CALLS`, which the sound helper or adb grants. The phone keeps its own phone app and call screen
+- Without being the default phone app nsms still controls the call, and the phone's own call screen stays
+
 ## 4.23 (2026-12-24, app and server; transfer not yet tried on a real SIM call)
 
 - Transfer: a running SIM call can be handed to an extension, on the SIM phone itself, from another linked phone, or from the VoIP user who took it. The extension sees the number of the outside caller

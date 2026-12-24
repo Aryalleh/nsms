@@ -133,17 +133,35 @@ public class MainActivity extends Activity {
         pendingOpen = getIntent() == null ? null : getIntent().getStringExtra("open");
         web.addJavascriptInterface(new Bridge(), "NsmsNative");
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl("file:///android_asset/index.html" + (callPage() ? "#call" : ""));
+        if (callPage()) return;
+        takeDial(getIntent());
         registerSmsObserver();
         SipService.onChange = sipChanged;
         InboxJob.onNew = inboxNew;
         SipService.apply(this);
     }
 
+    /** صفحه تماس (CallActivity) همین رابط کاربری را فقط با بخش تماس نشان می‌دهد */
+    boolean callPage() { return false; }
+
+    void js(String code) { if (pageReady) web.evaluateJavascript(code, null); }
+
+    private String pendingDial;
+
+    /** لمس یک شماره در برنامه‌های دیگر: در شماره‌گیر نوشته شود، بدون گرفتن */
+    private void takeDial(Intent i) {
+        if (i == null || !Intent.ACTION_DIAL.equals(i.getAction())) return;
+        String n = i.getData() == null || !"tel".equals(i.getData().getScheme()) ? "" : String.valueOf(i.getData().getSchemeSpecificPart()).replaceAll("[^0-9+*#]", "");
+        pendingDial = n.length() > 20 ? "" : n;
+        deliverOpen();
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (!callPage()) takeDial(intent);
         String key = intent == null ? null : intent.getStringExtra("open");
         if (key != null) { pendingOpen = key; deliverOpen(); }
     }
@@ -160,6 +178,7 @@ public class MainActivity extends Activity {
 
     /** باز کردن گفتگوی اعلان لمس‌شده */
     private void deliverOpen() {
+        if (pageReady && pendingDial != null) { js("window.__nsms && window.__nsms.dial && window.__nsms.dial(" + JSONObject.quote(pendingDial) + ")"); pendingDial = null; }
         if (!pageReady || pendingOpen == null) return;
         String key = pendingOpen;
         pendingOpen = null;
@@ -169,9 +188,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (callPage()) return;
         foreground = true;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancelAll();
+        PhoneService.refresh();
         if (started) web.evaluateJavascript("window.__nsms && window.__nsms.resumed()", null);
         started = true;
         registerSmsObserver();
@@ -268,7 +289,7 @@ public class MainActivity extends Activity {
                     .put("phone", has(ctx, Manifest.permission.READ_PHONE_STATE))
                     .put("contacts", has(ctx, Manifest.permission.READ_CONTACTS))
                     .put("call", Telephony.canCall(ctx))
-                    .put("dialer", CallService.self != null);
+                    .put("phoneApp", Telephony.phoneApp(ctx));
             JSONArray sims = new JSONArray();
             if (Build.VERSION.SDK_INT < 22) { // فهرست سیم‌کارت‌ها در این نسخه وجود ندارد
                 sims.put(new JSONObject().put("subId", -1).put("slot", 0).put("carrier", ""));
@@ -693,25 +714,25 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** nsms را «برنامه تلفن پیش‌فرض» کند تا کنترل کامل خروجی صدا و قطع تماس ممکن شود */
+        /** پرسش سیستم برای «برنامه تلفن پیش‌فرض» */
         @JavascriptInterface
-        public void requestDialer() {
+        public void requestPhoneApp() {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     try {
                         if (Build.VERSION.SDK_INT >= 29) {
                             android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
-                            if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER) && !rm.isRoleHeld(android.app.role.RoleManager.ROLE_DIALER))
-                                startActivity(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER));
-                        } else {
-                            startActivity(new Intent("android.telecom.action.CHANGE_DEFAULT_DIALER")
-                                    .putExtra("android.telecom.extra.CHANGE_DEFAULT_DIALER_PACKAGE_NAME", getPackageName()));
-                        }
+                            startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER), 20);
+                        } else startActivity(new Intent("android.telecom.action.CHANGE_DEFAULT_DIALER").putExtra("android.telecom.extra.CHANGE_DEFAULT_DIALER_PACKAGE_NAME", getPackageName()));
                     } catch (Exception ignored) { }
                 }
             });
         }
+
+        /** صفحه تماس کنار برود، تماس ادامه دارد */
+        @JavascriptInterface
+        public void hideCall() { runOnUiThread(new Runnable() { @Override public void run() { if (callPage()) moveTaskToBack(true); } }); }
 
         @JavascriptInterface
         public void askBattery() {

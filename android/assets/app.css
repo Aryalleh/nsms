@@ -569,3 +569,7 @@ html.dark .msg.out.line-sim2 .bubble { background: #4338ca; }
 .dc i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .dc.is-on i { background: #16a34a; }
 .dc small { color: var(--text-2); }
+
+/* CallActivity: فقط تماس؛ روی قفل صفحه چیز دیگری نباید دیده شود */
+body.call-page { background: #0f172a; } body.call-page .screen, body.call-page .nav { display: none !important; }
+.call__xfer button.no { background: #e11d48; color: #fff; }

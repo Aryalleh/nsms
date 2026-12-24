@@ -150,7 +150,7 @@ AES-256-GCM, with a packet counter in the nonce and a 64-packet replay window fo
 | Need | Today | Where |
 |---|---|---|
 | Place a call on a chosen SIM | Yes | `Telephony.placeCall` |
-| Answer, hang up, mute, route | Yes, if nsms is the default phone app | `CallService.control` |
+| Answer, hang up, mute, route | Yes, with `MANAGE_ONGOING_CALLS` (Android 12+) | `CallService.control` |
 | Call state on the other phone | Yes | ops `call_state`, `call_set` |
 | Pairing | Yes, QR or 16-character code | `Direct`, `Link` |
 | Encrypted LAN link | Yes, AES-256-GCM, port 47821 | `Direct` |
