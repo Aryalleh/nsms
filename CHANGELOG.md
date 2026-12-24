@@ -2,6 +2,11 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.17.1 (2026-12-24, admin panel only)
+
+- The Navatel page can send an SMS directly and shows the line's last messages; before, sending was only behind "پیام جدید" on the messages page
+- After sending with the API line from the messages page, the list switches to that line, so the result is visible
+
 ## 4.17 (2026-12-24, server and app; menu keys on a real SIM call and a real provider not yet tested)
 
 - App: choose the outgoing line of a VoIP call (automatic, SIM 1 or 2 of a gateway phone, or a SIP provider). Only the lines the user is allowed to use are offered, and the server checks this again

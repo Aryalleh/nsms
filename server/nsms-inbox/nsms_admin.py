@@ -18,7 +18,7 @@ import time
 
 from nsms_sip import SipError
 
-VERSION = "4.17"
+VERSION = "4.17.1"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window

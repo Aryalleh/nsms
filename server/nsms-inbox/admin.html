@@ -141,6 +141,8 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <section class="card"><form id="f-greet"><div><h2>صدای پیام‌گیر</h2><small id="vg-state"></small></div><fieldset id="vg-audio"><legend>قبل از بوق پخش می‌شود</legend></fieldset><button class="btn p">ذخیره صدا</button><button class="btn d" type="button" id="vg-del">حذف صدا</button></form></section></div></div></main>
 
 <main id="t-api"><section class="card flush"><div id="api-state"></div></section>
+<div class="two"><section class="card"><form id="f-api-send"><h2>ارسال پیامک</h2><label>شماره موبایل<input id="n-dest" inputmode="tel" dir="ltr" required placeholder="09121234567"></label><label>متن<textarea id="n-text" rows="3" maxlength="2000" required></textarea></label><button class="btn p">ارسال با خط API</button></form></section>
+<section class="card flush"><div class="hd"><h2>آخرین پیام‌های این خط</h2></div><div id="api-recent"></div></section></div>
 <div class="half"><section class="card flush"><div class="hd"><div><h2>کدام گوشی‌ها اجازه دارند</h2><small>هر کلید یک گوشی است. گوشی مجاز همه پیامک‌های این خط را می‌بیند و می‌تواند با آن بفرستد.</small></div></div><div id="api-keys"></div></section>
 <section class="card"><form id="f-api"><div><h2>تنظیمات ارسال</h2><small>این‌ها فقط روی سرور می‌مانند و به هیچ گوشی‌ای فرستاده نمی‌شوند.</small></div>
 <label>کلید API نواتل<span class="pw"><input id="a-key" type="password" dir="ltr" autocomplete="new-password" maxlength="500"><button type="button" data-eye="a-key" aria-label="نمایش کلید"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span><small id="a-key-h"></small></label>
@@ -270,12 +272,29 @@ async function keys() {
 }
 const API_STATES = { received: ['دریافت', 'acc'], sent: ['ارسال شد', 'ok'], sending: ['در حال ارسال', ''], failed: ['ناموفق', 'bad'], unknown: ['نامشخص', 'am'] };
 let apiTry = {};
+const apiRow = (m) => el('div', { className: 'row' }, el('div', { className: 'm' },
+    el('div', {}, el('bdi', { textContent: m.addr }), ' ', el('small', { textContent: when(m.ts) + (m.by ? '، از ' + m.by : '') })),
+    el('div', { className: 'body', dir: 'auto', textContent: m.body }), m.error ? el('small', { textContent: m.error }) : null), tag(...API_STATES[m.state]));
+async function apiRecent() { fill('#api-recent', (await api('api_messages')).messages.slice(0, 10).map(apiRow), 'پیامکی در خط API نیست.'); }
+const digits = (s) => s.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s()-]/g, '');
+// تا وقتی متن و شماره عوض نشده، تلاش دوباره همان شناسه را دارد و دو بار ارسال نمی‌شود
+async function apiSend(dest, box) {
+  const what = dest + '\n' + box.value;
+  if (apiTry.what !== what) apiTry = { what, id: 'p' + [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('') };
+  const r = await api('api_send', { id: apiTry.id, dest, text: box.value });
+  apiTry = {};
+  if (r.state === 'sent') box.value = '';
+  say(r.state === 'sent' ? 'ارسال شد' : r.error || API_STATES[r.state][0]);
+}
+$('#f-api-send').addEventListener('submit', run(async () => {
+  const btn = $('#f-api-send .btn'); btn.disabled = true;
+  try { await apiSend(digits($('#n-dest').value), $('#n-text')); } finally { btn.disabled = false; }
+  await apiRecent();
+}));
 async function apiMessages(more) {
   offset = more ? offset + 50 : 0;
   const r = await api('api_messages', { q: $('#q').value.trim(), offset });
-  const rows = r.messages.map((m) => el('div', { className: 'row' }, el('div', { className: 'm' },
-    el('div', {}, el('bdi', { textContent: m.addr }), ' ', el('small', { textContent: when(m.ts) + (m.by ? '، از ' + m.by : '') })),
-    el('div', { className: 'body', dir: 'auto', textContent: m.body }), m.error ? el('small', { textContent: m.error }) : null), tag(...API_STATES[m.state])));
+  const rows = r.messages.map(apiRow);
   if (more) $('#messages').append(...rows); else fill('#messages', rows, 'پیامکی در خط API نیست.');
   $('#more').hidden = !r.more;
 }
@@ -536,7 +555,7 @@ async function load() {
   $('#title').textContent = TITLES[tab];
   for (const m of document.querySelectorAll('.wrap > main')) m.hidden = m.id !== 't-' + tab;
   for (const b of document.querySelectorAll('#tabs button')) { b.classList.toggle('on', b.dataset.t === tab); b.setAttribute('aria-current', b.dataset.t === tab); }
-  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, voice: () => voice(true), api: () => apiPage(true), keys, sec: async () => {} }[tab])();
+  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, voice: () => voice(true), api: async () => { await apiPage(true); await apiRecent(); }, keys, sec: async () => {} }[tab])();
 }
 $('#tabs').addEventListener('click', run(async (e) => { const x = e.target.closest('[data-t]'), t = x && x.dataset.t; if (t) { unmade(); closeMenu(); editing = ''; $('#sf-title').textContent = ''; tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
 $('#refresh').addEventListener('click', run(load));
@@ -551,21 +570,12 @@ $('#f-login').addEventListener('submit', async (e) => {
   catch (x) { $('#login-err').hidden = false; $('#login-err').textContent = x.status === 401 ? 'رمز اشتباه است' : x.status === 429 ? 'تلاش زیاد؛ ۱۵ دقیقه دیگر امتحان کنید' : x.message; }
 });
 $('#f-send').addEventListener('submit', run(async () => {
-  const digits = (s) => s.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s()-]/g, '');
   const line = $('#s-line').value, [device, sub] = line.split(':'), dest = digits($('#s-dest').value);
   if (!/^\+?[0-9]{3,15}$/.test(dest)) return say('شماره معتبر نیست');
   const btn = $('#f-send .btn'); btn.disabled = true;
   if (line === 'api') {
-    // تا وقتی متن و شماره عوض نشده، تلاش دوباره همان شناسه را دارد و دو بار ارسال نمی‌شود
-    const what = dest + '\n' + $('#s-text').value;
-    if (apiTry.what !== what) apiTry = { what, id: 'p' + [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, '0')).join('') };
-    try {
-      const r = await api('api_send', { id: apiTry.id, dest, text: $('#s-text').value });
-      apiTry = {};
-      if (r.state === 'sent') $('#s-text').value = '';
-      say(r.state === 'sent' ? 'ارسال شد' : r.error || API_STATES[r.state][0]);
-    } finally { btn.disabled = false; }
-    if (dir === 'api') await messages();
+    try { await apiSend(dest, $('#s-text')); } finally { btn.disabled = false; }
+    setDir('api'); await messages();
     return;
   }
   try { await api('send', { device, sub: Number(sub), dest, text: $('#s-text').value }); $('#s-text').value = ''; say('در صف ارسال قرار گرفت'); }
@@ -578,7 +588,8 @@ function drawQr(sel, text) {
 }
 const keyQr = (key) => drawQr('#k-qr', 'nsms://p?u=' + encodeURIComponent(location.origin + location.pathname.replace(/\/admin\/?$/, '')) + '&k=' + encodeURIComponent(key));
 for (const b of document.querySelectorAll('[data-eye]')) b.addEventListener('click', () => { const i = $('#' + b.dataset.eye); i.type = i.type === 'password' ? 'text' : 'password'; });
-$('#dir').addEventListener('click', run(async (e) => { const b = e.target.closest('button'); if (!b) return; dir = b.dataset.d; for (const x of $('#dir').children) x.classList.toggle('on', x === b); await messages(); }));
+function setDir(d) { dir = d; for (const x of $('#dir').children) x.classList.toggle('on', x.dataset.d === d); }
+$('#dir').addEventListener('click', run(async (e) => { const b = e.target.closest('button'); if (!b) return; setDir(b.dataset.d); await messages(); }));
 $('#new').addEventListener('click', run(async () => { $('#compose').hidden = !$('#compose').hidden; if (!$('#compose').hidden) { $('#s-dest').focus(); await jobs(); } }));
 $('#f-key').addEventListener('submit', run(async () => { const r = await api('key_create', { name: $('#k-name').value, api: $('#k-api').checked }); $('#k-name').value = ''; $('#k-api').checked = false; $('#k-val').textContent = r.key; keyQr(r.key); $('#newkey').hidden = false; await keys(); }));
 $('#f-pw').addEventListener('submit', run(async () => {
