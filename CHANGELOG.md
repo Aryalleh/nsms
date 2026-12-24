@@ -2,7 +2,13 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
-## 4.26 (2026-12-24, app and server; not yet tried on a phone)
+## 4.27 (2026-12-24, app only)
+
+- The phone pages work like the phone app of Samsung phones: large titles that shrink while scrolling, rounded cards, tapping a call or contact opens its buttons in place, swiping right calls and swiping left writes a message, and letters at the side of the contacts
+- Dial pad: a green button for each line, names found with the keys (T9, Persian and Latin), saving an unknown number, and the last number with an empty call
+- Call screen: slide or tap to answer or reject, hold, add a call, merge calls, Bluetooth button
+
+## 4.26 and 4.26.1 (2026-12-24, app and server)
 
 - New "Calls" page: SIM and SIP calls together, by day, with filters, search, calling back on the same line and deleting. Missed calls are counted on the tab
 - New "Contacts" page: favourites, extensions, search, and a page for each contact or number with its calls, blocking, editing, sharing and deleting

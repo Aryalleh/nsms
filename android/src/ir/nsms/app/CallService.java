@@ -68,6 +68,7 @@ public class CallService extends InCallService {
     Call primary() {
         Call active = null, ringing = null, other = null;
         for (Call c : calls) {
+            if (c.getParent() != null) continue;      // عضو کنفرانس؛ خود کنفرانس نشان داده می‌شود
             int st = c.getState();
             if (st == Call.STATE_ACTIVE || st == Call.STATE_DIALING || st == Call.STATE_CONNECTING) active = c;
             else if (st == Call.STATE_RINGING) ringing = c;
@@ -103,7 +104,10 @@ public class CallService extends InCallService {
                 o.put("accounts", l);
             }
             for (Call x : s.calls) if (x != c && x.getState() != Call.STATE_DISCONNECTED && x.getParent() == null)
-                o.put("other", new JSONObject().put("number", number(x)).put("ringing", x.getState() == Call.STATE_RINGING));
+                o.put("other", new JSONObject().put("number", number(x)).put("ringing", x.getState() == Call.STATE_RINGING)
+                        .put("merge", c != null && c.getConferenceableCalls().contains(x)));
+            if (c != null && c.getDetails() != null && c.getDetails().hasProperty(Call.Details.PROPERTY_CONFERENCE)) o.put("conference", c.getChildren().size());
+            if (c != null && c.getDetails() != null) o.put("canHold", c.getDetails().can(Call.Details.CAPABILITY_HOLD));
             if (st == Call.STATE_ACTIVE && c.getDetails() != null) o.put("since", c.getDetails().getConnectTimeMillis());
             return o.put("active", true).put("control", true).put("state", sn).put("number", num)
                     .put("route", rt).put("routes", routes).put("muted", as != null && as.isMuted())
@@ -149,6 +153,16 @@ public class CallService extends InCallService {
                 Call r = s.ringing();
                 if (r == null || action.length() < 12 || action.length() > 300 || !(s instanceof PhoneService)) return false;
                 r.reject(true, action.substring(11));
+                return true;
+            }
+            if ("hold".equals(action) || "unhold".equals(action)) {
+                if (c == null) return false;
+                if ("hold".equals(action)) c.hold(); else c.unhold();
+                return true;
+            }
+            if ("merge".equals(action)) {
+                if (c == null || c.getConferenceableCalls().isEmpty()) return false;
+                c.conference(c.getConferenceableCalls().get(0));
                 return true;
             }
             if ("swap".equals(action)) {

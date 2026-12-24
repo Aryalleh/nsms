@@ -795,6 +795,18 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** تماس دوم: شماره‌گیر باز شود و تماس فعلی بماند */
+        @JavascriptInterface
+        public void addCall() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    // روی قفل صفحه اول باید باز شود؛ شماره‌گیر کنار پیام‌هاست
+                    try { startActivity(new Intent(Intent.ACTION_DIAL).setClass(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+                }
+            });
+        }
+
         /** صفحه تماس کنار برود، تماس ادامه دارد */
         @JavascriptInterface
         public void hideCall() { runOnUiThread(new Runnable() { @Override public void run() { if (callPage()) moveTaskToBack(true); } }); }

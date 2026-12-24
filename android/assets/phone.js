@@ -108,32 +108,43 @@ function callRow(c, n) {
   const [ic, name] = CT[c.t] || CT[1];
   return `<div class="log__sub">${PI[ic]}<span>${name}${n > 1 ? ` (${toFaDigits(n)})` : ''} · ${hm(c.d)}${c.s > 0 ? ' · ' + dur(c.s) : ''}</span>${c.line ? `<span class="ltag ltag--${lineCls(c.line)}">${lineName(c.line)}</span>` : ''}</div>`;
 }
+let openRow = '';      // ردیف بازشده، مثل برنامه تلفن سامسونگ
+const acts = (key, line, extra) => `<div class="acts">${[['call', ICON.phone, 'تماس'], ...(isExt(key) ? [] : [['msg', PI.msg, 'پیام']]), ['line', ICON.transfer, 'خط دیگر'], ['info', ICON.info, 'جزئیات']]
+  .map(([a, ic, t]) => `<button type="button" data-act="${a}" data-key="${esc(key)}" data-l="${esc(line || '')}"><span class="${a}">${ic}</span>${t}</button>`).join('')}</div>${extra || ''}`;
+function runAct(b) {
+  const k = b.dataset.key;
+  if (b.dataset.act === 'call') callBack(k, b.dataset.l);
+  else if (b.dataset.act === 'msg') go('thread', { phone: k });
+  else if (b.dataset.act === 'line') askCallLine(k, true);
+  else go('person', { key: k });
+}
+const FILTERS = [['all', 'همه تماس‌ها'], ['miss', 'بی‌پاسخ'], ['in', 'ورودی'], ['out', 'خروجی']];
 function renderCalls() {
-  const F = [['all', 'همه'], ['miss', 'بی‌پاسخ'], ['in', 'ورودی'], ['out', 'خروجی']];
-  $('#calls-filter').innerHTML = F.map(([k, l]) => `<button type="button" class="chip ${callsMode === k ? 'is-on' : ''}" data-cf="${k}">${l}</button>`).join('');
+  $('#calls-sub').textContent = callsMode === 'all' ? '' : FILTERS.find((f) => f[0] === callsMode)[1];
+  $('#calls-filter').classList.toggle('is-on', callsMode !== 'all');
   const q = $('#calls-q').value.trim(), qn = toEnDigits(q).replace(/[\s+-]/g, '');
   const list = calls.filter((c) => (callsMode === 'all' || (callsMode === 'miss' ? [3, 5, 6].includes(c.t) : callsMode === 'in' ? [1, 7].includes(c.t) : c.t === 2))
     && (!q || whoIs(c.key).includes(q) || (/^\d+$/.test(qn) && c.key.includes(qn))));
   let day = null, out = '', g = null, rows = 0;
   const flush = () => {
     if (!g) return;
-    const c = g[0], miss = c.t === 3;
-    out += `<li class="thread ${miss ? 'is-miss' : ''}" data-k="${esc(c.key)}" data-ids="${g.map((x) => x.id || 's' + x.d).join(',')}">${avatarHtml(c.key || '?')}
-      <div class="thread__main"><div class="thread__name"><span>${esc(whoIs(c.key))}</span></div>${callRow(c, g.length)}</div>
-      ${c.key ? `<button class="log__call" type="button" data-call="${esc(c.key)}" data-l="${esc(c.line)}" aria-label="تماس با ${esc(whoIs(c.key))}">${ICON.phone}</button>` : ''}</li>`;
+    const c = g[0], [ic, name] = CT[c.t] || CT[1], id = String(c.id || 's' + c.d), open = openRow === id && c.key;
+    out += `<div class="rec ${c.t === 3 ? 'is-miss' : ''} ${open ? 'is-open' : ''}" data-id="${id}" data-k="${esc(c.key)}" data-l="${esc(c.line)}" data-ids="${g.map((x) => x.id || 's' + x.d).join(',')}">
+      <button class="rec__top" type="button" aria-expanded="${!!open}">${PI[ic]}<span class="rec__main"><b>${esc(whoIs(c.key))}</b>${g.length > 1 ? ` <i>(${toFaDigits(g.length)})</i>` : ''}${c.line ? `<span class="ltag ltag--${lineCls(c.line)}">${lineName(c.line)}</span>` : ''}</span><time>${hm(c.d)}</time></button>
+      ${open ? `<div class="rec__more"><p>${state.names[c.key] || isExt(c.key) ? nf(c.key) + ' · ' : ''}${name}${c.s > 0 ? ' · ' + dur(c.s) : ''}</p>${acts(c.key, c.line)}</div>` : ''}</div>`;
     g = null;
   };
   for (const c of list) {
     if (rows > 300) break;
     const d = startOfDay(c.d);
     if (g && (d !== day || g[0].key !== c.key || g[0].t !== c.t || g[0].line !== c.line)) flush();
-    if (d !== day) { day = d; out += `<li class="day">${relDay(c.d)}</li>`; }
+    if (d !== day) { out += `${day === null ? '' : '</div>'}<h3 class="day">${relDay(c.d)}</h3><div class="ocard">`; day = d; }
     if (g) g.push(c); else { g = [c]; rows++; }
   }
   flush();
-  $('#calls-list').innerHTML = out || `<li class="empty"><p class="empty__title">${q || callsMode !== 'all' ? 'چیزی پیدا نشد' : 'هنوز تماسی نیست'}</p></li>`;
+  $('#calls-list').innerHTML = out ? out + '</div>' : `<div class="empty"><p class="empty__title">${q || callsMode !== 'all' ? 'چیزی پیدا نشد' : 'هنوز تماسی نیست'}</p></div>`;
 }
-$('#calls-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-cf]'); if (b) { callsMode = b.dataset.cf; renderCalls(); } });
+$('#calls-filter').addEventListener('click', () => sheet({ title: 'نمایش', actions: FILTERS.map(([k, label]) => ({ label, trail: `<span class="radio ${callsMode === k ? 'on' : ''}"></span>`, run: () => { callsMode = k; renderCalls(); } })) }));
 $('#calls-q').addEventListener('input', renderCalls);
 // از گزارش، با همان خط قبلی زنگ بزن؛ مگر کاربر خط ثابتی انتخاب کرده باشد
 function callBack(key, line) {
@@ -142,9 +153,9 @@ function callBack(key, line) {
   else askCallLine(key);
 }
 $('#calls-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-call]'), li = e.target.closest('[data-k]');
-  if (b) callBack(b.dataset.call, b.dataset.l);
-  else if (li && li.dataset.k) go('person', { key: li.dataset.k });
+  const b = e.target.closest('[data-act]'), r = e.target.closest('.rec');
+  if (b) runAct(b);
+  else if (r && r.dataset.k && e.target.closest('.rec__top')) { openRow = openRow === r.dataset.id ? '' : r.dataset.id; renderCalls(); }
 });
 async function deleteCalls(ids) {
   const r = await book('logDelete', { ids: ids.filter((x) => x[0] !== 's').map(Number), sip: ids.filter((x) => x[0] === 's').map((x) => Number(x.slice(1))) });
@@ -158,39 +169,93 @@ onLongPress($('#calls-list'), '[data-ids]', (li) => {
       { label: 'کپی شماره', icon: ICON.copy, run: () => copyText(dialForm(k)) }] : []),
     { label: ids.length > 1 ? `حذف این ${toFaDigits(ids.length)} تماس` : 'حذف از گزارش', icon: ICON.trash, danger: true, run: () => deleteCalls(ids) }] });
 });
-$('#calls-more').addEventListener('click', async () => {
-  if (!await confirmDialog({ title: 'حذف همه گزارش تماس؟', text: 'همه تماس‌های سیم‌کارت و SIP از گزارش این گوشی پاک می‌شود و برنمی‌گردد.', ok: 'حذف همه', danger: true })) return;
-  const r = await book('logDelete', { all: true });
-  snack(r.ok ? 'حذف شد' : 'حذف نشد؛ اجازه گزارش تماس لازم است');
-  loadCalls();
-});
+$('#calls-more').addEventListener('click', () => sheet({ actions: [
+  { label: 'تنظیمات تماس', icon: ICON.phone, run: () => go('callset') },
+  { label: 'شماره‌های مسدود', icon: PI.no, run: async () => { blockedNums = ((await book('blocked')).list || []).map((n) => keyOf(n)); blockedSheet(); } },
+  { label: 'حذف همه گزارش تماس', icon: ICON.trash, danger: true, run: async () => {
+    if (!await confirmDialog({ title: 'حذف همه گزارش تماس؟', text: 'همه تماس‌های سیم‌کارت و SIP از گزارش این گوشی پاک می‌شود و برنمی‌گردد.', ok: 'حذف همه', danger: true })) return;
+    const r = await book('logDelete', { all: true });
+    snack(r.ok ? 'حذف شد' : 'حذف نشد؛ اجازه گزارش تماس لازم است');
+    loadCalls();
+  } }] }));
+
+// کشیدن ردیف: به راست تماس، به چپ پیام
+function swipeRows(root, sel, info) {
+  let s = null;
+  root.addEventListener('touchstart', (e) => { const el = e.target.closest(sel); s = el && el.dataset.k && e.touches.length === 1 ? { el, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false } : null; }, { passive: true });
+  root.addEventListener('touchmove', (e) => {
+    if (!s) return;
+    const dx = e.touches[0].clientX - s.x, dy = e.touches[0].clientY - s.y;
+    if (!s.on) { if (Math.abs(dy) > 10) { s = null; return; } if (Math.abs(dx) < 18) return; s.on = true; }
+    s.dx = Math.max(-150, Math.min(150, dx));
+    if (s.dx < 0 && isExt(s.el.dataset.k)) s.dx = 0;
+    s.el.classList.toggle('swipe-call', s.dx > 0); s.el.classList.toggle('swipe-msg', s.dx < 0); s.el.classList.toggle('swipe-go', Math.abs(s.dx) > 95);
+    s.el.firstElementChild.style.transform = `translateX(${s.dx}px)`;
+  }, { passive: true });
+  const end = (e) => {
+    if (!s) return;
+    const { el, dx, on } = s; s = null;
+    if (!on) return;
+    el.firstElementChild.style.transform = ''; el.classList.remove('swipe-call', 'swipe-msg', 'swipe-go');
+    if (e.cancelable) e.preventDefault();      // کشیدن نباید ردیف را هم باز کند
+    if (e.type === 'touchend' && Math.abs(dx) > 95) { if (dx > 0) info(el); else go('thread', { phone: el.dataset.k }); }
+  };
+  root.addEventListener('touchend', end);
+  root.addEventListener('touchcancel', end);
+}
+swipeRows($('#calls-list'), '.rec', (el) => callBack(el.dataset.k, el.dataset.l));
+swipeRows($('#people-list'), '.rec', (el) => callBack(el.dataset.k, ''));
+
+// عنوان بزرگ که با پیمایش کوچک می‌شود، و جستجو پشت ذره‌بین
+$$('.one > .scroll').forEach((m) => m.addEventListener('scroll', () => m.parentElement.classList.toggle('is-scrolled', m.scrollTop > 70), { passive: true }));
+$$('[data-find]').forEach((b) => b.addEventListener('click', () => {
+  const i = $('#' + b.dataset.find), box = i.closest('.search'), sc = box.parentElement;
+  box.hidden = !box.hidden; sc.classList.toggle('is-find', !box.hidden);
+  if (box.hidden) { i.value = ''; i.dispatchEvent(new Event('input')); i.blur(); } else i.focus();
+}));
 
 // ---------------------------------------------------------------- مخاطبین
 function openPeople() { renderPeople(); loadPeople(); loadDir(); }
-const personRow = (p) => `<button class="row" type="button" data-p="${esc(p.numbers[0].key)}">${avatarHtml(p.numbers[0].key)}
-  <div class="row__main"><div class="row__title">${esc(p.name)}</div><div class="row__sub">${nf(p.numbers[0].key)}${p.numbers.length > 1 ? ` و ${toFaDigits(p.numbers.length - 1)} شماره دیگر` : ''}</div></div></button>`;
+let openPersonRow = '';
+function personRow(p, id, sub) {
+  const k = p.numbers[0].key, open = openPersonRow === id;
+  return `<div class="rec ${open ? 'is-open' : ''}" data-id="${esc(id)}" data-k="${esc(k)}"><button class="rec__top" type="button" aria-expanded="${open}">${avatarHtml(k, 'avatar--sm')}<span class="rec__main"><b>${esc(p.name)}</b></span></button>
+    ${open ? `<div class="rec__more"><p>${sub || nf(k)}${p.numbers.length > 1 ? ` و ${toFaDigits(p.numbers.length - 1)} شماره دیگر` : ''}</p>${acts(k)}</div>` : ''}</div>`;
+}
+const letterOf = (p) => (/\p{L}/u.test(p.name[0] || '') ? p.name[0].toUpperCase().replace('ي', 'ی').replace('ك', 'ک').replace(/[أإآ]/, 'ا') : '#');
 function renderPeople() {
   const q = $('#people-q').value.trim(), ql = q.toLowerCase(), qn = toEnDigits(q).replace(/[\s+-]/g, '').replace(/^98/, '0');
   const list = q ? people.filter((p) => p.name.toLowerCase().includes(ql) || (/^\d+$/.test(qn) && p.numbers.some((n) => n.key.includes(qn)))) : people;
   $('#people-count').textContent = people.length ? `${toFaDigits(people.length)} مخاطب` : '';
-  let out = '';
-  if (!q) {
-    const fav = people.filter((p) => p.star);
-    if (fav.length) out += `<div class="day">علاقه‌مندی‌ها</div><div class="favs">${fav.map((p) => `<button type="button" data-p="${esc(p.numbers[0].key)}">${avatarHtml(p.numbers[0].key)}<span>${esc(p.name)}</span></button>`).join('')}</div>`;
-    const ext = sip.reg === 'registered' ? sipDir.filter((c) => !c.me) : [];
-    if (ext.length) out += `<div class="day">داخلی‌ها</div>` + ext.map((c) => `<button class="row" type="button" data-p="${esc(c.ext)}">${avatarHtml(c.ext)}<div class="row__main"><div class="row__title">${esc(c.label || c.name)}</div><div class="row__sub">داخلی ${toFaDigits(c.ext)} · ${c.online ? 'آنلاین' : 'آفلاین'}</div></div></button>`).join('');
-  }
-  let letter = '';
-  for (const p of list.slice(0, 3000)) {
-    const l = /\p{L}/u.test(p.name[0] || '') ? p.name[0].toUpperCase().replace('ي', 'ی').replace('ك', 'ک').replace(/[أإ]/, 'ا') : '#';
-    if (!q && l !== letter) { letter = l; out += `<div class="day">${esc(l)}</div>`; }
-    out += personRow(p);
+  const card = (title, rows) => `<h3 class="day" data-letter="${esc(title)}">${esc(title)}</h3><div class="ocard">${rows}</div>`;
+  let out = '', letters = [];
+  if (q) out = list.length ? card('نتایج', list.slice(0, 300).map((p) => personRow(p, 'q' + p.id)).join('')) : '';
+  else {
+    const fav = people.filter((p) => p.star), ext = sip.reg === 'registered' ? sipDir.filter((c) => !c.me) : [], by = new Map();
+    if (fav.length) out += card('علاقه‌مندی‌ها', fav.map((p) => personRow(p, 'f' + p.id)).join(''));
+    if (ext.length) out += card('داخلی‌ها', ext.map((c) => personRow({ name: c.label || c.name, numbers: [{ key: c.ext }] }, 'e' + c.ext, `داخلی ${toFaDigits(c.ext)} · ${c.online ? 'آنلاین' : 'آفلاین'}`)).join(''));
+    for (const p of list.slice(0, 3000)) { const l = letterOf(p); if (!by.has(l)) by.set(l, []); by.get(l).push(personRow(p, 'p' + p.id)); }
+    for (const [l, r] of by) out += card(l, r.join(''));
+    letters = [...by.keys()];
   }
   $('#people-list').innerHTML = out || ($('#people-perm').hidden ? `<div class="empty"><p class="empty__title">${q ? 'مخاطبی پیدا نشد' : 'مخاطبی نیست'}</p></div>` : '');
+  $('#people-rail').hidden = letters.length < 5;
+  $('#people-rail').innerHTML = letters.map((l) => `<i>${esc(l)}</i>`).join('');
 }
+// نوار حروف کنار صفحه
+for (const ev of ['touchstart', 'touchmove', 'click']) $('#people-rail').addEventListener(ev, (e) => {
+  const t = e.touches ? e.touches[0] : e, r = $('#people-rail').getBoundingClientRect(), all = $$('#people-rail i');
+  const l = all[Math.max(0, Math.min(all.length - 1, Math.floor((t.clientY - r.top) / r.height * all.length)))];
+  const h = l && $$('#people-list [data-letter]').find((x) => x.dataset.letter === l.textContent);
+  if (h) $('#people-scroll').scrollTop += h.getBoundingClientRect().top - $('#people-scroll').getBoundingClientRect().top;
+}, { passive: true });
 $('#people-q').addEventListener('input', renderPeople);
 $('#people-add').addEventListener('click', () => openScreen('new', {}));
-$('#people-list').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) go('person', { key: b.dataset.p }); });
+$('#people-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'), r = e.target.closest('.rec');
+  if (b) runAct(b);
+  else if (r && e.target.closest('.rec__top')) { openPersonRow = openPersonRow === r.dataset.id ? '' : r.dataset.id; renderPeople(); }
+});
 
 // ---------------------------------------------------------------- یک مخاطب
 function openPerson(key) {
@@ -269,7 +334,7 @@ async function openCallSettings() {
   renderCallSettings();
   const [a, b] = await Promise.all([book('prefs'), book('blocked')]);
   ps = a; blockedNums = (b.list || []).map((n) => keyOf(n));
-  if (ps.version) $('#app-version').textContent = toFaDigits(ps.version).replace('.', '٫');
+  if (ps.version) $('#app-version').textContent = toFaDigits(ps.version).replace(/\./g, '٫');
   if (topScreen() === 'callset') renderCallSettings();
 }
 function renderCallSettings() {
@@ -311,7 +376,7 @@ $('#callset-body').addEventListener('change', (e) => {
 });
 $('#callset-body').addEventListener('click', async (e) => {
   const l = e.target.closest('[data-cl]'), s = e.target.closest('[data-csim]'), b = e.target.closest('[data-cs]');
-  if (l) { state.settings.callLine = l.dataset.cl; dialLine = ''; save(); renderCallSettings(); return; }
+  if (l) { state.settings.callLine = l.dataset.cl; save(); renderCallSettings(); return; }
   if (s) { codeSub = Number(s.dataset.csim); renderCallSettings(); return; }
   if (!b) return;
   const [a, x] = b.dataset.cs.split(':');
@@ -362,7 +427,7 @@ async function openUpdate() {
   runUpdate(false);
   ps = { ...ps, ...await book('prefs') };
   $('#upd-auto').checked = ps.autoUpdate !== false;
-  if (ps.version) $('#app-version').textContent = toFaDigits(ps.version).replace('.', '٫');
+  if (ps.version) $('#app-version').textContent = toFaDigits(ps.version).replace(/\./g, '٫');
 }
 $('#upd').addEventListener('click', () => runUpdate(['available', 'busy', 'failed'].includes(upd.state)));
 $('#upd-auto').addEventListener('change', (e) => book('prefs', { autoUpdate: e.target.checked }));
