@@ -33,7 +33,8 @@ Receiving also needs `NAVATEL_USERNAME` and `NAVATEL_PASSWORD` in `/etc/nsms-inb
 
 - **No double sending.** Every message has an id, and the server sends each id once. The app may safely repeat a request after losing the connection.
 - **Unclear result.** If Navatel does not answer in 18 seconds the state is `unknown`: it may have been sent. It is not retried automatically.
-- **Receiving.** The server fetches every 5 minutes, and at once when a phone or script asks and the last fetch is over 15 seconds old.
+- **Receiving.** The app keeps one request open on the server (`wait`), so a message reaches the phone as soon as the server has it.
+  The server asks Navatel every 30 seconds while a phone is waiting, otherwise every 5 minutes, and at once when a phone or script asks and the last fetch is over 15 seconds old.
   After an error it waits at least a minute, so a wrong password does not lock the Navatel account.
 - **Storage.** 30 days in `gateway.db` (`API_KEEP_DAYS`). «پاک کردن همه پیامک‌ها از سرور» also clears these.
 - App versions before 4.14 still receive through `/inbox`, with the same permission, and send directly with the key stored on the phone.
@@ -44,7 +45,7 @@ Receiving also needs `NAVATEL_USERNAME` and `NAVATEL_PASSWORD` in `/etc/nsms-inb
 
 ```bash
 curl https://your-host/nsms/api/send     -H "Authorization: Bearer $KEY" -d '{"id":"my-id-0001","dest":"09121234567","text":"سلام"}'
-curl https://your-host/nsms/api/messages -H "Authorization: Bearer $KEY" -d '{"after":0}'
+curl https://your-host/nsms/api/messages -H "Authorization: Bearer $KEY" -d '{"after":0,"wait":20}'
 ```
 
-Pass `last` from a reply as `after` in the next call. States: `received`, `sending`, `sent`, `failed`, `unknown`. Code: `server/nsms-inbox/nsms_api.py`.
+`wait` (optional, up to 20 seconds) holds the call until something is new. Pass `last` from a reply as `after` in the next call. States: `received`, `sending`, `sent`, `failed`, `unknown`. Code: `server/nsms-inbox/nsms_api.py`.

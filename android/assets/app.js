@@ -169,22 +169,25 @@ function gwOf(line) {
 }
 const gwLines = () => (state.settings.link.use
   ? state.gwDevices.flatMap((d) => (d.sims || []).map((s) => `gw:${d.id}:${s.subId}`)) : []);
+// «sip» یعنی سرور خودش خط را انتخاب کند؛ «sip:<خط>» یعنی همین خط: سیم یک گوشی یا یک ارائه‌دهنده
+const isSip = (l) => /^sip(:|$)/.test(String(l || ''));
+const sipOut = (l) => sipLines.find((x) => 'sip:' + x.id === l);
 function lineCls(line) {
-  if (line === 'sip') return 'gw';
+  if (isSip(line)) return 'gw';
   if (line === 'api') return 'api';
   if (isGw(line)) return 'gw';
   const s = simOf(line);
   return s && s.slot === 1 ? 'sim2' : 'sim1';
 }
 function lineShort(line) {
-  if (line === 'sip') return 'SIP';
+  if (isSip(line)) return 'SIP';
   if (line === 'api') return 'API';
   if (isGw(line)) { const g = gwOf(line); return '⇄' + (g.sim ? toFaDigits(g.sim.slot + 1) : ''); }
   const s = simOf(line);
   return s && sims.length > 1 ? toFaDigits(s.slot + 1) : (s ? toFaDigits(s.slot + 1) : '؟');
 }
 function lineName(line) {
-  if (line === 'sip') return 'خط SIP';
+  if (isSip(line)) { const o = sipOut(line); return o ? esc(o.label) + (o.sim ? '، سیم ' + toFaDigits(o.sim) : '') : sipLines.length ? 'خودکار' : 'خط SIP'; }
   if (line === 'api') return 'خط API';
   if (isGw(line)) {
     const g = gwOf(line);
@@ -195,7 +198,7 @@ function lineName(line) {
   return sims.length > 1 || s.slot >= 0 ? `سیم ${toFaDigits(s.slot + 1)}` : 'سیم‌کارت';
 }
 function lineDesc(line) {
-  if (line === 'sip') return 'تماس اینترنتی';
+  if (isSip(line)) { const o = sipOut(line); return !o ? (sipLines.length ? 'انتخاب با سرور' : 'تماس اینترنتی') : !o.online ? 'آفلاین' : o.sim ? 'سیم‌کارت، از راه سرور' : 'ارائه‌دهنده SIP'; }
   if (line === 'api') return apiConfigured() ? `نواتل، ${fmtPhone(state.api.src)}` : 'تنظیم نشده';
   if (isGw(line)) {
     const g = gwOf(line);
@@ -275,6 +278,7 @@ window.__nsms = {
   },
   back() { return goBack() ? 'true' : 'false'; },
   smsChanged() { loadSms(); },
+  inboxNew() { fetchInbox(false); },
   resumed() { refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'devices') loadLinkInfo(); },
   open(key) {
     closeOverlays();
@@ -655,6 +659,7 @@ function renderApi() {
     : !a.ok ? 'اجازه هر گوشی در پنل مدیریت سرور، بخش «خط API نواتل»، داده می‌شود.'
       : !a.ready ? 'کلید نواتل، شماره فرستنده و قالب را در پنل مدیریت سرور، بخش «خط API نواتل»، وارد کنید.'
         : 'ارسال و دریافت روی سرور انجام می‌شود. پیام‌های این خط در همه گوشی‌های مجاز دیده می‌شود.';
+  $('#notif-fix').hidden = !(s.bg && native && native.notifAllowed && native.notifAllowed() === false);
   $('#api-old').hidden = !s.apiKey;
   $('#api-old-info').textContent = `شماره فرستنده: ${s.src || '-'}، شناسه قالب: ${s.templateId || '-'}، متغیر: ${s.param || 'text'}`;
   setInboxStatus(inboxStatus || (set ? 'برای دریافت لمس کنید' : 'سرور وصل نیست'), inboxBad);
@@ -747,7 +752,7 @@ function lineCanCall(l) {
     : perm.call));
 }
 // خط SIP فقط برای تماس است، پس در allLines (پیامک) نیست
-const callLines = () => allLines().filter(lineCanCall).concat(sip.reg === 'registered' ? ['sip'] : []);
+const callLines = () => allLines().filter(lineCanCall).concat(sip.reg === 'registered' ? ['sip', ...sipLines.map((l) => 'sip:' + l.id)] : []);
 function callableLine(key) {
   const cur = lineForThread(key);
   return lineCanCall(cur) ? cur : (callLines()[0] || null);
@@ -768,10 +773,11 @@ async function startCall(number, line) {
   number = toEnDigits(String(number || ''));
   line = line || callableLine(number);
   if (!line || !isDialable(number)) { snack('شمارهٔ معتبر یا خطی برای تماس نیست'); return; }
-  if (line === 'sip') {
+  if (isSip(line)) {
+    if (line !== 'sip' && !sipOut(line)) line = 'sip';
     const m = await callNative('requestMic');
     if (!m.granted) { snack('برای تماس SIP اجازهٔ میکروفون لازم است'); return; }
-    const r = await callNative('sipCall', number.replace(/^\+/, '00'));
+    const r = await callNative('sipCall', number.replace(/^\+/, '00'), line === 'sip' || /^2\d\d$/.test(number) ? '' : line.slice(4));
     if (!r.ok) snack('خط SIP آماده نیست');
     return;   // وضعیت تماس را __nsms.sip می‌فرستد
   }
@@ -823,7 +829,7 @@ async function sendCallCtl(action) {
 }
 
 // ---------------------------------------------------------------- SIP
-let sip = { reg: 'off', call: {} };
+let sip = { reg: 'off', call: {} }, sipDir = [], sipLines = [];
 // QR پنل مدیریت: حساب SIP، و با g=1 این گوشی خروجی سیم‌کارت می‌شود
 function applySipPayload(text) {
   let p;
@@ -932,14 +938,16 @@ $('#gw-sims').addEventListener('click', (e) => { const b = e.target.closest('[da
 $('#sip-on').addEventListener('change', saveSip);
 
 // ---- شماره‌گیر ----
-let sipDir = [], sipDirAt = 0;
+let sipDirAt = 0;
 const sipName = (n) => { const c = n && sipDir.find((x) => x.ext === n || x.name === n); return c ? c.label || c.name : ''; };
 async function loadDir() {
   if (!native || !native.sipContacts || sip.reg !== 'registered' || Date.now() - sipDirAt < 10000) return;
   sipDirAt = Date.now();
   const r = await callNative('sipContacts');
-  sipDir = Array.isArray(r) ? r : [];
+  sipDir = Array.isArray(r) ? r : r.contacts || [];
+  sipLines = (r.lines || []).filter((l) => /^[a-z0-9_.-]{2,40}$/.test(l.id));
   renderDir(); renderCall();
+  if (topScreen() === 'dial') renderDialLines();
 }
 function renderDir() {
   const l = sip.reg === 'registered' ? sipDir.filter((c) => !c.me) : [];
@@ -1669,6 +1677,7 @@ $('#toggle-svc-key').addEventListener('click', () => {
   const i = $('#set-svc-key');
   i.type = i.type === 'password' ? 'text' : 'password';
 });
+$('#notif-fix').addEventListener('click', async () => { if (!await askNotifPerm()) native.openAppSettings(); renderApi(); });
 $('#inbox-now').addEventListener('click', () => fetchInbox(true));
 $('#api-old-copy').addEventListener('click', () => copyText(state.settings.apiKey));
 $('#open-app-settings').addEventListener('click', () => native && native.openAppSettings());

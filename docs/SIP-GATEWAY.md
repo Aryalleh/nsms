@@ -3,7 +3,7 @@
 nsms turns a SIM phone into a line for VoIP users. An Asterisk server on eu-1 connects the VoIP users, the SIM
 phones and any outside SIP providers. Everything is managed from the web panel.
 
-- Last updated: 2026-12-23, nsms 4.13
+- Last updated: 2026-12-24, nsms 4.17
 - Related: [call audio](CALL-AUDIO.md) (how the sound of a SIM call is reached), [changelog](../CHANGELOG.md)
 
 ## 1. Status
@@ -18,6 +18,7 @@ phones and any outside SIP providers. Everything is managed from the web panel.
 | Choosing SIM 1 or SIM 2 for a line | Same as above |
 | SIP providers (trunks), UDP and TLS | Tested with the server calling itself. **No real provider tried yet** |
 | Starting the audio helper without a computer | Built. **Pairing never confirmed on a phone** |
+| Choosing the line in the app, voice menus, voicemail, business hours (4.17) | Tested on a separate Asterisk 18 with simulated phones. **Keys pressed on a real SIM call not tried yet** |
 | SMS over SIP | Not started |
 
 Open problems are in [section 10](#10-known-problems-and-open-work).
@@ -55,7 +56,7 @@ Open `https://eu-1.mfadem.ir/nsms/admin`, tab «دروازه SIP».
 **Add a SIP provider**
 
 1. «افزودن», type «ارائه‌دهنده SIP دلخواه (ترانک)».
-2. Enter the provider's server, UDP or TLS, port (default 5060, or 5061 for TLS), username and password.
+2. Enter the provider's server, UDP, TCP or TLS, port (default 5060, or 5061 for TLS), username and password.
 3. «شماره‌ای که مخاطب می‌بیند» is the caller number to send. Empty means the username.
 4. Turn on «ثبت‌نام نزد ارائه‌دهنده» unless the provider sends calls to a fixed address. Its list entry then shows whether registration worked.
 
@@ -67,6 +68,29 @@ Open `https://eu-1.mfadem.ir/nsms/admin`, tab «دروازه SIP».
 - Until someone is chosen, **every VoIP user rings**.
 - A line that is in use as a route cannot be deleted until the route is changed.
 
+**Choose where each incoming call goes** (4.17)
+
+Page «تماس ورودی و منوی صوتی», first card. There is one row for each SIM of each phone and for each provider. The target can be
+everyone, one extension, several extensions, a voice menu, voicemail or nobody. It is saved at once.
+
+**Make a voice menu (IVR)**
+
+1. Same page, «منوی تازه». Give it a name.
+2. Record the greeting with the microphone, or choose a sound file (up to 2 minutes). The browser converts it to 8 kHz.
+3. Choose a target for each key. A target can be another menu.
+4. «گرفتن مستقیم شماره داخلی» lets the caller dial 201 to 299. Key 2 is then taken.
+5. Choose what happens after three empty or wrong tries, and save.
+6. In the first card, set the menu as the target of a line.
+
+**Rules for all lines:** ring time (10 to 90 seconds), where to go when nobody answers, and business hours with a target for the other
+hours. A line set to nobody ignores these rules.
+
+**Voicemail** is played and deleted on the same page. Messages are kept 30 days, at most 200, up to 2 minutes each. There is no
+notification in the app yet.
+
+**Choose the line in the app** (4.17): the dialer shows «خودکار» and every line this user may use. To offer a provider, add
+it to the user's own routes, or to the default routes if the user has none.
+
 ## 4. Call rules
 
 **Internal.** Dial 201 to 299. An unknown extension is refused and never reaches a SIM. 1xx is not used because emergency
@@ -74,10 +98,14 @@ numbers such as 110 and 112 are there.
 
 **Outbound.** The user's own list is used, otherwise the default list. Up to 5 lines, tried in order.
 The next line is tried only if the current one could not take the call: the phone is offline, already busy with
-another call, or the line failed. It is not tried when the person called is busy on a provider line, or does not answer.
+another call, or the line failed. A line chosen in the app is used alone, without a second try. It is not tried when the person called is busy on a provider line, or does not answer.
 
 **Incoming.** Who rings is looked up in this order: the SIM (`s25.1`), the phone or provider (`s25`), the default,
-then everyone. All chosen users who are online ring at once, for up to 60 seconds.
+then everyone. All chosen users who are online ring at once, for up to 60 seconds unless the panel says otherwise. Then
+the "no answer" target is used, once.
+
+**Menus and voicemail answer the call.** On a SIM call the SIM is answered as well, so the caller pays from that moment and the
+phone's owner can no longer take it on the phone. Keys on a SIM call are heard as tones in the call's sound.
 
 **A SIM call coming in.** The SIM call is answered only after a VoIP user answers. Until then the phone rings as
 usual and its owner can answer on the phone itself. «تماس‌های ورودی سیم» in the app turns this off; it is on by default.
@@ -118,7 +146,7 @@ Ubuntu 26.04, 1 CPU, 0.8 GB RAM, about 2 GB free disk. Expect only a few calls a
 | 443/tcp | Internet | Caddy: panel, contact list, SMS API |
 | 5061/tcp | Internet | SIP over TLS, certificate for `eu-1.mfadem.ir` |
 | 10000–10100/udp | Internet | Call audio (RTP; SRTP for the nsms app) |
-| 5070/udp on 87.106.5.192 | Internet | UDP SIP providers |
+| 5070/udp and 5070/tcp on 87.106.5.192 | Internet | UDP and TCP SIP providers |
 | 5060/udp on 100.91.61.81 | Tailscale only | SIP without TLS |
 | 5038/tcp, 8091/tcp | 127.0.0.1 only | AMI, nsms-inbox |
 | 4569/udp | Listening, unused | IAX2; should be turned off |
@@ -134,21 +162,28 @@ firewall must also allow the public ports.
 | `/etc/asterisk/pjsip_wizard.conf` | Users, phones, trunks | **Panel only** |
 | `/etc/asterisk/extensions.conf` | Copy of `server/nsms-inbox/asterisk/extensions.conf` | Deploy |
 | `/etc/asterisk/nsms-sip.env` | Passwords of the base endpoints (root only) | By hand |
+| `/var/lib/nsms-voice/` | Menu greetings and voicemail, shared by Asterisk and the panel | **Panel only** |
+| `/etc/systemd/system/nsms-inbox.service.d/voice.conf` | Copy of `asterisk/nsms-inbox-voice.conf`; lets the panel write that folder | By hand |
 | `/root/nsms-backup-20261223-205315` | State just before 4.13 | |
 
 `install.sh` installs nsms-inbox only. It does **not** set up Asterisk; on a new server these parts are done by hand:
 
 1. Install Asterisk with PJSIP and set the RTP range in `rtp.conf`.
-2. Define `transport-tls` and `transport-trunk-udp` in `pjsip.conf`; the panel uses these exact names for trunks:
+2. Define `transport-tls`, `transport-trunk-udp` and `transport-trunk-tcp` in `pjsip.conf`; the panel uses these exact names for trunks:
    ```
    [transport-trunk-udp]
    type=transport
    protocol=udp
    bind=<public IP>:5070
+   [transport-trunk-tcp]
+   type=transport
+   protocol=tcp
+   bind=<public IP>:5070
    ```
    A new transport needs an Asterisk **restart**; a reload is not enough.
 3. Add an AMI user in `manager.conf`, bound and permitted to 127.0.0.1, with `system,call,command,reporting,config` for read and write.
-4. Copy `extensions.conf`.
+4. Copy `extensions.conf`. Make the sound folder with `install -d -m 2770 -o asterisk -g asterisk /var/lib/nsms-voice`, and copy
+   `nsms-inbox-voice.conf` to `/etc/systemd/system/nsms-inbox.service.d/voice.conf`.
 5. Set in `/etc/nsms-inbox.env`: `AMI_HOST`, `AMI_PORT`, `AMI_USER`, `AMI_PASS`, `SIP_TS_HOST`, `SIP_PUB_HOST`, `SIP_PORT`, `SIP_PORT_TLS`, `SIP_RTP`.
    Without `AMI_PASS` the SIP part stays off.
 
@@ -170,17 +205,23 @@ Caddy on this server also serves an unrelated site. Do not touch its block.
 | `nsms-user/<name>` | `user`, `phone` or `trunk` |
 | `nsms-ext/<201-299>`, `nsms-extof/<name>` | Extension to name, and back |
 | `nsms-out/<name>` | `none`, or lines in order: `s25`, `s25.2`, `mytrunk` |
-| `nsms-in/<line>` | `all`, `none`, or users |
+| `nsms-in/<line>` | A target: `all`, `none`, `vm`, `@<menu>`, or users and phones |
+| `nsms-menu/<menu>.<0-9>`, `.none`, `.ext` | Target of a key, the fallback target, and 1 when extensions may be dialed |
+| `nsms/noanswer`, `nsms/closed` | Targets |
+| `nsms/ring-time`, `nsms/hours-time`, `-days`, `-tz` | Ring time and business hours; no `hours-time` means always open |
 | `nsms/default-out`, `nsms/default-in` | The defaults. `default-in` unset means everyone |
 | `nsms/all-users` | Every `user`, kept up to date by the panel |
 
 AstDB values are kept under 240 characters, which limits very long user lists.
 
 **Dialplan contexts:** `from-internal` (users), `from-gateway` (phones), `from-trunk` (providers, can only ring users), `nsms-ext`,
-`nsms-user`, `nsms-outbound` (failover), `nsms-inbound`.
+`nsms-user`, `nsms-outbound` (failover), `nsms-inbound`, `nsms-menu`, `nsms-vm`, `nsms-answer`.
 
 **Special numbers between server and phone:** `sim2_09121234567` asks the phone to use SIM 2. `in1_09121234567` tells the server
-that SIM 1 is ringing with that caller.
+that SIM 1 is ringing with that caller. `09121234567*s25.2` is a user choosing a line; the server refuses it with 403 unless the
+user may use that line.
+
+**Recent calls** come from Asterisk's `Master.csv`. The dialplan sets the account code to `in:<line>`, `out:<line>` or `int`.
 
 **Things that already cost time**
 
@@ -191,7 +232,7 @@ that SIM 1 is ringing with that caller.
 **App:** pure-Java SIP and RTP in `android/src/ir/nsms/app/sip/`, G.711 only, SRTP with SDES keys over TLS. `SipService` keeps the
 registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` notices a ringing SIM.
 
-**Contact list:** `POST /nsms/sip/contacts` with the app's own SIP username and password. 10 wrong tries block an address for 10 minutes.
+**Contact list:** `POST /nsms/sip/contacts` with the app's own SIP username and password. It also returns the user's lines. 10 wrong tries block an address for 10 minutes.
 
 ## 9. Troubleshooting
 
@@ -201,7 +242,8 @@ registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` noti
 | Incoming SIM calls do not ring VoIP users | App 4.13, helper running, gateway and «تماس‌های ورودی سیم» on, line not set to nobody |
 | App does not connect | Server name, TLS or Tailscale choice, password; ports 5061/tcp and 10000–10100/udp |
 | Connected, but silent on a softphone | 10000–10100/udp blocked |
-| Provider not registered | `pjsip show registrations`; username, port, UDP or TLS |
+| Keys do nothing in a menu | On a SIM call: is the helper running? For a provider added before 4.17, open it in the panel and save it again |
+| Provider not registered | `pjsip show registrations`; username, port, UDP, TCP or TLS |
 
 Useful on the server:
 
@@ -225,6 +267,7 @@ SIP answers from this dialplan: 403 = outside calls or incoming calls are set to
 - Real incoming SIM call on the S25, including whether the caller number is visible and whether the helper can answer.
 - SIM 1 / SIM 2 choice on a real phone, and the «تماس‌های ورودی سیم» switch.
 - A real SIP provider.
+- Voice menu keys on a real SIM call: whether the tones survive the way through the phone.
 - Pairing without a computer on the S25.
 - Turn off unused IAX2 (4569/udp).
 - SMS over SIP. (API SMS moved to the server in 4.14, see [API-SMS.md](API-SMS.md).)

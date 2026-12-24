@@ -71,6 +71,7 @@ final class Link {
             synchronized (Link.class) { notFoundAt = 0; }
             GatewayService.apply(ctx);
             InboxJob.reschedule(ctx);
+            InboxPush.apply(ctx);
         } catch (Exception ignored) { }
     }
 

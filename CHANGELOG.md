@@ -2,6 +2,23 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.17 (2026-12-24, server and app; menu keys on a real SIM call and a real provider not yet tested)
+
+- App: choose the outgoing line of a VoIP call (automatic, SIM 1 or 2 of a gateway phone, or a SIP provider). Only the lines the user is allowed to use are offered, and the server checks this again
+- Panel: new page "تماس ورودی و منوی صوتی" with one target per incoming line: everyone, one extension, several extensions, a voice menu, voicemail or nobody
+- Voice menus (IVR): recorded or uploaded greeting, keys 0-9, direct dialing of extensions, a fallback, menus inside menus
+- Ring time, a "no answer" target, business hours, voicemail with an optional greeting, and recent calls
+- Phones with an extension can be rung too, not only VoIP users
+
+## 4.16 (2026-12-24, app only)
+
+- Notifications for messages and calls show the contact name instead of the number
+
+## 4.15 (2026-12-24)
+
+- Fixed: no notification for received API SMS. The phone checked only every 15 minutes; now it hears within about 30 seconds
+- SIP providers over TCP, besides UDP and TLS
+
 ## 4.14 (2026-12-24; server live, not yet tested with a real SMS or on a phone)
 
 - The Navatel API line runs completely on the server: sending, receiving, storing and the Navatel key

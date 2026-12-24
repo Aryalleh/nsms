@@ -7,10 +7,11 @@ The Navatel API line, run completely on the server: this file sends, receives an
 Phones never see the Navatel key. Each app key has its own permission for this line (admin panel, "خط API"),
 checked here on every call; a key without it gets 403.
 
-    POST /api/messages {after?, limit?}   -> {messages: [{id, dir, addr, text, ts, state, code, error}], last, more, info}
+    POST /api/messages {after?, limit?, wait?}   -> {messages: [{id, dir, addr, text, ts, state, code, error}], last, more, info}
     POST /api/send     {id, dest, text}   -> {id, state, code, error}
 
-"after" is the "last" of the previous reply. A message comes again when its state changes.
+With "wait" (at most 20 seconds) the call stays open until there is something new; meanwhile the server asks Navatel every
+LISTEN seconds. "after" is the "last" of the previous reply. A message comes again when its state changes.
 States: sending -> sent | failed | unknown. "unknown" = Navatel did not answer in time, so it may have been sent.
 A send is tied to its id: repeating a call with the same id never sends a second SMS.
 """
@@ -27,6 +28,8 @@ from datetime import datetime, timezone
 SEND_URL = "https://navaphone.com/sms/api/v2/send/pattern"
 FIRST_DAYS = 30
 EVERY = 300             # seconds between background fetches
+LISTEN = 30             # the same while a phone is waiting for new messages
+MAX_WAIT = 20
 FRESH = 15              # a phone asking for messages triggers a fetch if the last one is older than this
 AFTER_ERROR = 60        # do not hammer the panel login after a failure
 PAGE, MAX_PAGES = 100, 50
@@ -64,6 +67,7 @@ class ApiLine:
         self.cv = threading.Condition()
         self.want = self.busy = False
         self.gen, self.last_try, self.last_ok, self.error = 0, 0.0, 0.0, ""
+        self.listen = 0.0       # phones are waiting until about this time
         gateway.rows("CREATE TABLE IF NOT EXISTS api_messages(id TEXT PRIMARY KEY, seq INTEGER, dir TEXT, addr TEXT, body TEXT, "
                      "ts INTEGER, state TEXT, code INTEGER, error TEXT, key INTEGER)")
         gateway.rows("CREATE INDEX IF NOT EXISTS api_seq ON api_messages(seq)")
@@ -118,6 +122,7 @@ class ApiLine:
     def _seq(self):
         n = int(self.gw.setting("api_seq") or 0) + 1
         self.gw.set_setting("api_seq", str(n))
+        self.gw.cond.notify_all()           # wakes the waiting phones
         return n
 
     def _add(self, mid, dirn, addr, body, ts, state, key=None):
@@ -133,8 +138,17 @@ class ApiLine:
 
     def messages(self, b):
         after, limit = int(b.get("after") or 0), max(1, min(int(b.get("limit") or 200), 500))
-        self._refresh()
+        wait = max(0.0, min(float(b.get("wait") or 0), MAX_WAIT))
+        if wait:
+            with self.cv:
+                self.listen = time.time() + 90
+                self.cv.notify_all()
+        else:
+            self._refresh()
+        end = time.time() + wait
         with self.gw.cond:
+            while int(self.gw.setting("api_seq") or 0) == after and time.time() < end:
+                self.gw.cond.wait(end - time.time())
             top = int(self.gw.setting("api_seq") or 0)
             if after > top or after < 0:            # the server's data was reset
                 after = 0
@@ -229,7 +243,12 @@ class ApiLine:
     def _loop(self):
         while True:
             with self.cv:
-                self.cv.wait_for(lambda: self.want, EVERY)
+                while not self.want:
+                    gap = EVERY if self.listen < time.time() else AFTER_ERROR if self.error else LISTEN
+                    left = self.last_try + gap - time.time()
+                    if left <= 0:
+                        break
+                    self.cv.wait(left)
                 self.want, self.busy = False, True
             error = ""
             try:

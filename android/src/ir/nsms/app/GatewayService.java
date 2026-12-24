@@ -75,6 +75,7 @@ public class GatewayService extends Service {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nsms:gateway");
         wake.acquire();
+        InboxPush.hold(this);
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
             wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "nsms:gateway");
@@ -99,6 +100,7 @@ public class GatewayService extends Service {
 
     @Override
     public void onDestroy() {
+        InboxPush.release();
         if (run != null) run.stop();
         run = null;
         status = "";

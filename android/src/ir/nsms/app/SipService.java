@@ -56,7 +56,7 @@ public class SipService extends Service {
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, MODE_PRIVATE); }
 
-    private static boolean ready(SharedPreferences p) {
+    static boolean ready(SharedPreferences p) {
         return p.getBoolean("enabled", false) && !p.getString("host", "").isEmpty()
                 && !p.getString("user", "").isEmpty() && !p.getString("pass", "").isEmpty();
     }
@@ -75,6 +75,7 @@ public class SipService extends Service {
             e.apply();
         } catch (JSONException ignored) { return; }
         apply(c);
+        InboxPush.apply(c);
         SelfAdb.ensure(c);
     }
 
@@ -101,8 +102,8 @@ public class SipService extends Service {
     /** داخلی‌ها از سرور، یا آخرین فهرست ذخیره‌شده (نخ پس‌زمینه) */
     static String contacts(Context c) {
         SharedPreferences p = prefs(c);
-        String h = webHost(p), old = p.getString("contacts", "[]");
-        if (!ready(p) || h.isEmpty()) return "[]";
+        String h = webHost(p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + "}";
+        if (!ready(p) || h.isEmpty()) return "{}";
         java.net.HttpURLConnection k = null;
         try {
             k = (java.net.HttpURLConnection) new java.net.URL("https://" + h + "/nsms/sip/contacts").openConnection();
@@ -116,9 +117,10 @@ public class SipService extends Service {
             java.io.InputStream in = k.getInputStream();
             byte[] d = new byte[8192];
             for (int n; (n = in.read(d)) > 0 && b.size() < 200000; ) b.write(d, 0, n);
-            String a = new JSONObject(b.toString("UTF-8")).getJSONArray("contacts").toString();
-            p.edit().putString("contacts", a).apply();
-            return a;
+            JSONObject r = new JSONObject(b.toString("UTF-8"));
+            JSONArray lines = r.optJSONArray("lines");      // سرور پیش از 4.17 ندارد
+            p.edit().putString("contacts", r.getJSONArray("contacts").toString()).putString("lines", lines == null ? "[]" : lines.toString()).apply();
+            return r.toString();
         } catch (Exception e) { return old; } finally { if (k != null) k.disconnect(); }
     }
 
@@ -131,7 +133,7 @@ public class SipService extends Service {
                 if (number.equals(o.optString("ext")) || number.equals(o.optString("name"))) return o.optString("label").isEmpty() ? o.optString("name") : o.optString("label");
             }
         } catch (JSONException ignored) { }
-        return MainActivity.prettyPhone(number);
+        return MainActivity.contactName(c, number);
     }
 
     static JSONObject info(Context c) {
@@ -157,10 +159,12 @@ public class SipService extends Service {
 
     // ---------------------------------------------------------------- control (main thread)
 
-    static boolean call(String number) {
+    /** line خالی یعنی سرور خودش خط خروجی را انتخاب کند */
+    static boolean call(String number, String line) {
         SipService s = self;
         if (s == null || s.client == null || !"registered".equals(reg) || !callState.isEmpty()) return false;
-        s.client.call(number);
+        boolean pick = line != null && line.matches("[a-z0-9_.-]{2,40}") && number.matches("\\+?[0-9]+");
+        s.client.call(pick ? number + "*" + line : number);
         return true;
     }
 
@@ -195,6 +199,7 @@ public class SipService extends Service {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nsms:sip");
         wake.acquire();
+        InboxPush.hold(this);
         if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
             proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "nsms:sip-near");
     }
@@ -230,6 +235,7 @@ public class SipService extends Service {
 
     @Override
     public void onDestroy() {
+        InboxPush.release();
         drop();
         self = null;
         reg = "off"; regInfo = "";
@@ -265,7 +271,7 @@ public class SipService extends Service {
                     if ("ended".equals(s)) { endCall(info); return; }
                     if (callState.isEmpty()) callMuted = false;
                     callState = s; callIncoming = incoming;
-                    if (bridge == null) callNumber = number;
+                    if (bridge == null) callNumber = incoming ? number : number.replaceFirst("(?<=[0-9])\\*[a-z].*", "");    // خط انتخابی جزو شماره نیست
                     if (incoming && "ringing".equals(s)) { if (!bridge(owner)) ring(); }
                     else if (bridge != null) { if ("active".equals(s) && bridge.inbound) bridge.sipAnswered(); foreground(false); }
                     else { nm().cancel(RING_ID); foreground(true); }

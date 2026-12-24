@@ -289,6 +289,7 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 b = json.loads(self.rfile.read(n) or b"{}")
                 ip = (self.headers.get("x-forwarded-for") or self.client_address[0]).split(",")[-1].strip()
                 r = admin.sip.directory(b.get("user"), b.get("pass"), ip)
+                lines = [] if r is None else admin.sip.lines_for(b["user"])
             except (ValueError, TypeError, AttributeError) as e:
                 return self._send(400, {"status": 400, "message": "bad request: %s" % e})
             except Exception:
@@ -296,7 +297,7 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 return self._send(502, {"status": 502, "message": "SIP server unreachable"})
             if r is None:
                 return self._send(401, {"status": 401, "message": "invalid SIP login"})
-            self._send(200, {"contacts": r})
+            self._send(200, {"contacts": r, "lines": lines})
 
         def _gateway(self, op, kid):
             try:
@@ -343,7 +344,7 @@ def main():
         pass
     if admin_pw and len(admin_pw) < MIN_PW:
         raise SystemExit("ADMIN_PASSWORD is too short (use at least %d characters)" % MIN_PW)
-    sip = None
+    sip = voice = None
     if os.environ.get("AMI_PASS"):
         from nsms_sip import Ami, Sip
         ami = Ami(os.environ.get("AMI_HOST", "127.0.0.1"), os.environ.get("AMI_PORT", "5038"),
@@ -356,7 +357,9 @@ def main():
             "rtp": os.environ.get("SIP_RTP", "10000-10100"),
             "gateway_user": os.environ.get("GATEWAY_USER", "gateway"),
         }, gateway.rows)
-    admin = Admin(admin_pw, gateway, panel, line, pw_file, sip) if admin_pw else None
+        from nsms_voice import Voice
+        voice = Voice(sip, os.environ.get("VOICE_DIR", "/var/lib/nsms-voice"))
+    admin = Admin(admin_pw, gateway, panel, line, pw_file, sip, voice) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
     ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin, line)).serve_forever()

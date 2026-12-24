@@ -451,7 +451,7 @@ public final class SipClient {
     private void callNow(String number) {
         if (cur != null) return;
         if (!"registered".equals(regState) || stopping) { listener.onCall("ended", number, false, "offline"); return; }
-        if (!number.matches("[A-Za-z0-9*#+._-]{1,40}")) { listener.onCall("ended", number, false, "404"); return; }
+        if (!number.matches("[A-Za-z0-9*#+._-]{1,64}")) { listener.onCall("ended", number, false, "404"); return; }
         Call c = new Call();
         c.id = rand(24);
         c.number = number;

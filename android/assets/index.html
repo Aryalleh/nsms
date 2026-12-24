@@ -205,7 +205,7 @@
     <div class="card card--rows">
       <button class="row row--danger" id="clear-all" type="button"><span class="tile tile--red"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg></span><div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div></button>
     </div>
-    <p class="version">پیام‌ها (nsms) · نسخه ۴٫۱۴</p>
+    <p class="version">پیام‌ها (nsms) · نسخه ۴٫۱۷</p>
   </main>
 </section>
 
@@ -231,9 +231,10 @@
     <div class="card">
       <div class="card__title">دریافت پیامک</div>
       <label class="switch-row">
-        <span><b>دریافت در پس‌زمینه و اعلان</b><small>هر ۱۵ دقیقه (کمترین فاصله مجاز اندروید)، حتی وقتی اپ بسته است</small></span>
+        <span><b>دریافت در پس‌زمینه و اعلان</b><small>تا حدود نیم دقیقه بعد از رسیدن، حتی وقتی اپ بسته است</small></span>
         <input type="checkbox" id="set-bg" class="switch">
       </label>
+      <button class="btn btn--tonal btn--wide" id="notif-fix" type="button" hidden>اجازه اعلان داده نشده؛ برای روشن کردن لمس کنید</button>
       <button class="row" id="inbox-now" type="button">
         <div class="row__main"><div class="row__title">دریافت پیامک‌ها</div><div class="row__sub" id="inbox-status"></div></div>
       </button>

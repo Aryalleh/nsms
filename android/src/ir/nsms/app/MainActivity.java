@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
         registerSmsObserver();
         SipService.onChange = sipChanged;
+        InboxJob.onNew = inboxNew;
         SipService.apply(this);
     }
 
@@ -146,6 +147,16 @@ public class MainActivity extends Activity {
         String key = intent == null ? null : intent.getStringExtra("open");
         if (key != null) { pendingOpen = key; deliverOpen(); }
     }
+
+    private final Runnable inboxNew = new Runnable() {
+        @Override
+        public void run() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() { if (pageReady) web.evaluateJavascript("window.__nsms && window.__nsms.inboxNew && window.__nsms.inboxNew()", null); }
+            });
+        }
+    };
 
     /** باز کردن گفتگوی اعلان لمس‌شده */
     private void deliverOpen() {
@@ -170,6 +181,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (smsObserver != null) getContentResolver().unregisterContentObserver(smsObserver);
         if (SipService.onChange == sipChanged) SipService.onChange = null;
+        if (InboxJob.onNew == inboxNew) InboxJob.onNew = null;
         super.onDestroy();
     }
 
@@ -217,6 +229,29 @@ public class MainActivity extends Activity {
     static String prettyPhone(String key) {
         String k = key.matches("09\\d{9}") ? key.substring(0, 4) + " " + key.substring(4, 7) + " " + key.substring(7) : key;
         return "\u2066" + k + "\u2069";
+    }
+
+    private static String nameKey = "", nameHit = "";
+    private static long nameAt;
+
+    /** نام مخاطب گوشی، یا خود شماره؛ مثل فهرست گفتگوها، پس 0912 و +98912 یکی حساب می‌شوند */
+    static synchronized String contactName(Context ctx, String number) {
+        String key = threadKey(number);
+        if (key.isEmpty() || !key.matches("\\d+") || !has(ctx, Manifest.permission.READ_CONTACTS)) return prettyPhone(key);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!key.equals(nameKey) || now - nameAt > 60000) {
+            String hit = "";
+            Cursor c = null;
+            try {
+                c = ctx.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null);
+                while (c != null && hit.isEmpty() && c.moveToNext())
+                    if (key.equals(threadKey(c.getString(1))) && c.getString(0) != null) hit = c.getString(0).trim();
+            } catch (Exception ignored) {
+            } finally { if (c != null) c.close(); }
+            nameKey = key; nameHit = hit; nameAt = now;
+        }
+        return nameHit.isEmpty() ? prettyPhone(key) : nameHit;
     }
 
     private String simInfoJson() { return simInfoJson(this); }
@@ -617,10 +652,10 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void sipCall(final String number, final int id) {
+        public void sipCall(final String number, final String line, final int id) {
             runOnUiThread(new Runnable() {
                 @Override
-                public void run() { resolve(id, "{\"ok\":" + SipService.call(number) + "}"); }
+                public void run() { resolve(id, "{\"ok\":" + SipService.call(number, line) + "}"); }
             });
         }
 

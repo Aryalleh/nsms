@@ -68,6 +68,7 @@ code{background:var(--soft);padding:8px 12px;border-radius:10px;display:block;di
 #login{min-height:100vh;display:grid;place-items:center;align-content:center;gap:24px}#login .card{width:min(420px,100%);border-radius:24px;padding:32px}#login .top{text-align:center}#login .logo{width:64px;height:64px;margin:0 auto 8px;border-radius:18px}#login .logo .ic{width:32px;height:32px}
 #msg{position:fixed;bottom:20px;inset-inline:16px;margin:auto;max-width:440px;width:fit-content;background:var(--text);color:var(--bg);padding:10px 18px;border-radius:12px;z-index:9}
 fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;margin:0;display:grid;gap:8px;min-width:0}legend{padding:0 6px;font-size:13px;color:var(--dim)}fieldset[hidden],.stack[hidden],.pick[hidden]{display:none}.stack{display:grid;gap:14px}.pick{display:grid;gap:4px;max-height:190px;overflow:auto}label.ck{display:flex;align-items:center;gap:8px;min-height:36px}label.ck input{width:18px;height:18px;flex:none;margin:0}
+.keyrow{display:flex;gap:10px;align-items:start}.keyrow[hidden]{display:none}.keyrow>b{width:28px;line-height:44px;text-align:center}.keyrow>.stack{flex:1;min-width:0}.inpick{width:min(280px,100%)}.days{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}audio{width:100%;margin-top:8px}
 @media(max-width:980px){.two{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){#app{display:block}#side{width:auto;height:auto;position:static;border:0}.srv,#tabs p{display:none}#tabs{flex-direction:row;padding:8px 12px;border-bottom:1px solid var(--line)}#tabs button{white-space:nowrap}header{padding:0 16px}main{padding:16px;gap:16px}.row{flex-wrap:wrap;padding:12px 16px}.col,.two,.half{gap:16px}}
 </style>
@@ -79,7 +80,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <p class="note">پس از ۵ تلاش ناموفق، ورود از این نشانی برای ۱۵ دقیقه بسته می‌شود.</p></form><p class="tag bad" id="login-err" role="alert" hidden></p></section></main>
 <div id="app" hidden>
 <aside id="side"><div class="brand"><span class="logo"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg></span><div><b dir="ltr">nsms</b><small>پنل مدیریت</small></div></div>
-<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="api"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>خط API نواتل</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
+<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="voice"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg>تماس ورودی و منوی صوتی</button><button data-t="api"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>خط API نواتل</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
 <div class="srv"><b>سرور روشن است</b><div class="dim" id="uptime"></div></div></aside>
 <div class="wrap"><header><h1 id="title"></h1><button class="btn" id="refresh">تازه‌سازی</button><button class="btn" id="logout">خروج</button></header>
 
@@ -108,7 +109,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <label id="sf-ext-l">شماره داخلی<input id="sf-ext" dir="ltr" inputmode="numeric" maxlength="3" pattern="2[0-9][1-9]|2[1-9]0" title="از 201 تا 299" placeholder="201"><small>۲۰۱ تا ۲۹۹؛ خالی بگذارید تا خودکار داده شود.</small></label>
 <label id="sf-pass-l">رمز عبور<span class="pw"><input id="sf-pass" type="password" dir="ltr" autocomplete="new-password" maxlength="64"><button type="button" data-eye="sf-pass" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span><small id="sf-pass-h"></small></label>
 <div id="sf-trunk" class="stack"><label>نشانی سرور ارائه‌دهنده<input id="tr-host" dir="ltr" maxlength="100" autocapitalize="none" autocomplete="off" placeholder="sip.example.com"></label>
-<label>راه اتصال<select id="tr-transport"><option value="udp">UDP</option><option value="tls">TLS (رمزنگاری‌شده)</option></select></label>
+<label>راه اتصال<select id="tr-transport"><option value="udp">UDP</option><option value="tcp">TCP</option><option value="tls">TLS (رمزنگاری‌شده)</option></select></label>
 <label>پورت<input id="tr-port" dir="ltr" inputmode="numeric" maxlength="5" pattern="[0-9]*" placeholder="5060"></label>
 <label>نام کاربری نزد ارائه‌دهنده<input id="tr-user" dir="ltr" maxlength="64" autocapitalize="none" autocomplete="off"></label>
 <label>شماره‌ای که مخاطب می‌بیند<input id="tr-caller" dir="ltr" maxlength="64" autocomplete="off"><small>خالی یعنی همان نام کاربری.</small></label>
@@ -117,6 +118,27 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <fieldset id="sf-in"><legend>تماس ورودی این خط به چه کسی زنگ بخورد</legend></fieldset>
 <fieldset id="sf-in1"><legend>تماس ورودی سیم ۱</legend></fieldset><fieldset id="sf-in2"><legend>تماس ورودی سیم ۲</legend></fieldset>
 <button class="btn p" id="sf-save"></button><button class="btn" type="button" id="sf-cancel" hidden>انصراف</button><button class="btn d" type="button" id="sf-del" hidden>حذف این نقطه</button></form></section></div></div></main>
+
+<main id="t-voice"><section class="card" id="v-off" hidden>دروازه SIP روی این سرور پیکربندی نشده است.</section>
+<div class="two" id="v-on"><div class="col">
+<section class="card flush"><div class="hd"><div><h2>هر تماس ورودی کجا برود</h2><small>برای هر سیم‌کارت و هر ارائه‌دهنده جدا انتخاب کنید؛ همان لحظه ذخیره می‌شود.</small></div></div><div id="v-in"></div></section>
+<section class="card flush"><div class="hd"><div><h2>منوهای صوتی</h2><small>«برای فروش کلید ۱ را بزنید…»</small></div><button class="btn p" id="v-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>منوی تازه</button></div><div id="v-menus"></div></section>
+<section class="card flush"><div class="hd"><h2>پیام‌های صوتی</h2></div><div id="v-msgs"></div></section>
+<section class="card flush"><div class="hd"><div><h2>تماس‌های اخیر</h2><small>تماس‌های سرور؛ تماس‌هایی که خود گوشی جواب داده در این فهرست کامل نیست.</small></div></div><div id="v-calls"></div></section></div>
+<div class="col"><section class="card" id="v-form" hidden><form id="f-menu"><h2 id="vf-title"></h2>
+<label>نام منو<input id="vf-label" maxlength="40" required placeholder="مثلاً منوی اصلی"></label>
+<fieldset id="vf-audio"><legend>صدایی که پخش می‌شود (تا ۲ دقیقه)</legend></fieldset>
+<label class="ck"><input type="checkbox" id="vf-ext">تماس‌گیرنده بتواند مستقیم شماره داخلی (۲۰۱ تا ۲۹۹) را بگیرد</label>
+<fieldset><legend>با زدن هر کلید به کجا برود</legend><div id="vf-keys" class="stack"></div></fieldset>
+<fieldset id="vf-none"><legend>اگر سه بار چیزی نزد یا اشتباه زد</legend></fieldset>
+<button class="btn p" id="vf-save">ذخیره منو</button><button class="btn" type="button" id="vf-cancel">انصراف</button><button class="btn d" type="button" id="vf-del">حذف منو</button></form></section>
+<section class="card"><form id="f-rules"><div><h2>قانون‌های تماس ورودی</h2><small>برای همه خط‌ها. خطی که روی «هیچ‌کس» است دست نمی‌خورد.</small></div>
+<label>چند ثانیه زنگ بخورد<input id="vr-ring" type="number" min="10" max="90" required dir="ltr"></label>
+<fieldset id="vr-noanswer"><legend>اگر کسی جواب نداد</legend></fieldset>
+<label class="ck"><input type="checkbox" id="vr-hours">ساعت کاری داریم</label>
+<div id="vr-box" class="stack"><div class="pick days" id="vr-days"></div><label>از ساعت<input id="vr-from" type="time" dir="ltr"></label><label>تا ساعت<input id="vr-to" type="time" dir="ltr"></label><label>منطقه زمانی<select id="vr-tz"></select></label>
+<fieldset id="vr-closed"><legend>بیرون از ساعت کاری</legend></fieldset></div><button class="btn p">ذخیره قانون‌ها</button></form></section>
+<section class="card"><form id="f-greet"><div><h2>صدای پیام‌گیر</h2><small id="vg-state"></small></div><fieldset id="vg-audio"><legend>قبل از بوق پخش می‌شود</legend></fieldset><button class="btn p">ذخیره صدا</button><button class="btn d" type="button" id="vg-del">حذف صدا</button></form></section></div></div></main>
 
 <main id="t-api"><section class="card flush"><div id="api-state"></div></section>
 <div class="half"><section class="card flush"><div class="hd"><div><h2>کدام گوشی‌ها اجازه دارند</h2><small>هر کلید یک گوشی است. گوشی مجاز همه پیامک‌های این خط را می‌بیند و می‌تواند با آن بفرستد.</small></div></div><div id="api-keys"></div></section>
@@ -167,7 +189,7 @@ const run = (fn) => async (e) => { if (e && e.preventDefault) e.preventDefault()
 function fill(sel, items, empty) { $(sel).replaceChildren(...(items.length ? items : [el('p', { className: 'empty', textContent: empty })])); }
 
 let ov = { devices: [] }, tab = 'home', offset = 0, dir = '', sipData = null, editing = '';
-const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', api: 'خط API نواتل', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
+const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', voice: 'تماس ورودی و منوی صوتی', api: 'خط API نواتل', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
 const icon = (n) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
 const tile = (n, c) => el('span', { className: 'tile ' + (c || '') }, icon(n));
 const tag = (t, c) => el('span', { className: 'tag ' + (c || ''), textContent: t });
@@ -304,10 +326,19 @@ function routePick(box, value, me, special) {
 }
 const routeOf = (box) => { const v = [...box.querySelectorAll('select')].map((s) => s.value); return !v[0] || v[0] === 'none' ? v[0] : [...new Set(v.filter(Boolean))].join(','); };
 // مقصد تماس ورودی: پیش‌فرض، همه، هیچ‌کس یا چند کاربر
-function targetPick(box, value, inherit) {
-  const list = value && value !== 'all' && value !== 'none', on = list ? value.split(',') : [];
-  const s = el('select', { ariaLabel: 'مقصد تماس ورودی' }, ...(inherit ? [new Option(inherit, '')] : []), new Option('همه کاربران', 'all'), new Option('کاربران انتخاب‌شده', 'list'), new Option('هیچ‌کس (فقط خود گوشی زنگ بخورد)', 'none'));
-  const pick = el('div', { className: 'pick' }, ...sipData.endpoints.filter((e) => e.kind === 'user').map((e) => el('label', { className: 'ck' }, el('input', { type: 'checkbox', value: e.name, checked: on.includes(e.name) }), epName(e))));
+function targetName(v) {
+  if (!v || v === 'all') return 'همه کاربران';
+  if (v[0] === '@') { const m = sipData.menus.find((x) => '@' + x.name === v); return 'منو: ' + (m ? m.label : v); }
+  return { none: 'هیچ‌کس', vm: 'پیام‌گیر' }[v] || v.split(',').map((n) => { const e = sipData.endpoints.find((x) => x.name === n); return e ? epName(e) : n; }).join('، ');
+}
+function targetPick(box, value, inherit, aria) {
+  const people = sipData.endpoints.filter((e) => e.kind === 'user' || e.kind === 'phone' && e.ext), one = people.some((e) => e.name === value);
+  const list = !!value && !one && !['all', 'none', 'vm'].includes(value) && value[0] !== '@', on = value ? value.split(',') : [];
+  const group = (t, l) => { const g = el('optgroup', { label: t }); g.append(...l); return l.length ? [g] : []; };
+  const s = el('select', { ariaLabel: aria || 'مقصد تماس ورودی' }, ...(inherit ? [new Option(inherit, '')] : []), new Option('همه کاربران با هم', 'all'),
+    ...group('یک داخلی', people.map((e) => new Option((e.ext ? num(e.ext) + ' · ' : '') + epName(e), e.name))), new Option('چند داخلی با هم…', 'list'),
+    ...group('منوی صوتی', sipData.menus.map((m) => new Option(m.label, '@' + m.name))), new Option('پیام‌گیر صوتی', 'vm'), new Option('هیچ‌کس', 'none'));
+  const pick = el('div', { className: 'pick' }, ...people.map((e) => el('label', { className: 'ck' }, el('input', { type: 'checkbox', value: e.name, checked: on.includes(e.name) }), epName(e))));
   s.value = list ? 'list' : value || (inherit ? '' : 'all'); pick.hidden = s.value !== 'list';
   s.addEventListener('change', () => { pick.hidden = s.value !== 'list'; });
   box.querySelectorAll('select,.pick').forEach((x) => x.remove()); box.append(s, pick);
@@ -394,15 +425,120 @@ $('#sf-del').addEventListener('click', run(async () => {
   if (!confirm(`«${editing}» حذف شود؟ دیگر نمی‌تواند وصل شود.`)) return;
   await api('sip_remove', { name: editing }); say('حذف شد'); unmade(); await sip(); sipForm(null);
 }));
+// ---- صدا: ضبط یا فایل، و تبدیل در مرورگر به WAV تلفنی (۸ کیلوهرتز، تک‌کاناله)
+async function toWav(blob) {
+  const ac = new AudioContext(); let buf;
+  try { buf = await ac.decodeAudioData(await blob.arrayBuffer()); } catch (e) { throw new Error('این فایل صدا خوانده نشد'); } finally { ac.close(); }
+  if (buf.duration > 120) throw new Error('صدا بیشتر از ۲ دقیقه است');
+  const oc = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * 8000)), 8000), src = oc.createBufferSource();
+  src.buffer = buf; src.connect(oc.destination); src.start();
+  const f = (await oc.startRendering()).getChannelData(0), d = new DataView(new ArrayBuffer(44 + f.length * 2));
+  const w = (o, s) => [...s].forEach((c, k) => d.setUint8(o + k, c.charCodeAt(0)));
+  w(0, 'RIFF'); d.setUint32(4, 36 + f.length * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, 8000, true); d.setUint32(28, 16000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, f.length * 2, true);
+  let peak = 0.01; for (const x of f) peak = Math.max(peak, Math.abs(x));
+  const g = Math.min(4, 0.8 / peak);      // صدای ضعیف کمی بلندتر
+  f.forEach((x, k) => d.setInt16(44 + k * 2, Math.max(-1, Math.min(1, x * g)) * 32767, true));
+  const u = new Uint8Array(d.buffer); let s = '';
+  for (let k = 0; k < u.length; k += 32768) s += String.fromCharCode(...u.subarray(k, k + 32768));
+  return btoa(s);
+}
+const wavUrl = (b64) => URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'audio/wav' }));
+function player(box, b64) {
+  const old = box.querySelector('audio'); if (old) { old.pause(); URL.revokeObjectURL(old.src); old.remove(); }
+  if (b64) box.append(el('audio', { controls: true, src: wavUrl(b64) }));
+}
+let recorder = null;
+const stopRec = () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); recorder = null; };
+// name صدای ذخیره‌شده است؛ box.audio فقط وقتی پر می‌شود که صدای تازه‌ای انتخاب شده باشد
+function audioPick(box, name) {
+  stopRec(); player(box); box.audio = ''; box.querySelectorAll(':scope > :not(legend)').forEach((x) => x.remove());
+  const st = el('small', { textContent: name ? 'صدا ذخیره شده است؛ اگر عوضش نکنید همان می‌ماند.' : 'هنوز صدایی ندارد.' });
+  const use = async (blob) => { st.textContent = 'در حال آماده کردن…'; try { box.audio = await toWav(blob); player(box, box.audio); st.textContent = 'صدای تازه آماده است؛ گوش کنید و ذخیره را بزنید.'; } catch (e) { st.textContent = e.message; } };
+  const rec = el('button', { type: 'button', className: 'btn', textContent: 'ضبط با میکروفون', on: run(async () => {
+    if (recorder) { stopRec(); return; }
+    let ms; try { ms = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { throw new Error('مرورگر اجازه میکروفون نداد؛ می‌توانید فایل صدا انتخاب کنید'); }
+    const r = recorder = new MediaRecorder(ms), parts = [], t = setTimeout(stopRec, 118000);
+    r.addEventListener('dataavailable', (e) => parts.push(e.data));
+    r.addEventListener('stop', () => { clearTimeout(t); ms.getTracks().forEach((x) => x.stop()); if (recorder === r) recorder = null; rec.textContent = 'ضبط با میکروفون'; if (box.contains(rec)) use(new Blob(parts, { type: r.mimeType })); });
+    r.start(); rec.textContent = 'پایان ضبط'; st.textContent = 'در حال ضبط… حرف بزنید.';
+  }) });
+  const file = el('input', { type: 'file', accept: 'audio/*', ariaLabel: 'فایل صدا' });
+  file.addEventListener('change', () => { if (file.files[0]) use(file.files[0]); });
+  box.append(el('div', { className: 'tools' }, rec, name ? el('button', { type: 'button', className: 'btn', textContent: 'پخش صدای فعلی', on: run(async () => player(box, (await api('sound', { name })).audio)) }) : null), file, st);
+}
+// ---- منوی صوتی، قانون‌ها، پیام‌گیر و تاریخچه
+let vData = null, vMenu = '';
+const DAYS = [['sat', 'شنبه'], ['sun', 'یکشنبه'], ['mon', 'دوشنبه'], ['tue', 'سه‌شنبه'], ['wed', 'چهارشنبه'], ['thu', 'پنجشنبه'], ['fri', 'جمعه']];
+const mins = (s) => num(Math.floor(s / 60)) + ':' + Math.floor(s % 60).toLocaleString('fa-IR', { minimumIntegerDigits: 2 });
+function menuForm(m) {
+  vMenu = m ? m.name : ''; $('#v-form').hidden = false;
+  $('#vf-title').textContent = m ? 'ویرایش ' + m.label : 'منوی تازه'; $('#vf-label').value = m ? m.label : ''; $('#vf-ext').checked = !!(m && m.ext); $('#vf-del').hidden = !m;
+  audioPick($('#vf-audio'), m && m.prompt ? m.name : '');
+  $('#vf-keys').replaceChildren(...[...'1234567890'].map((d) => { const b = el('div', { className: 'keyrow' }, el('b', { textContent: num(d) })), t = el('div', { className: 'stack' }); b.append(t); b.dataset.k = d; targetPick(t, m && m.keys[d], 'استفاده نمی‌شود', 'کلید ' + num(d)); return b; }));
+  targetPick($('#vf-none'), m && m.none, 'قطع شود');
+  vfExt(); $('#v-form').scrollIntoView({ block: 'nearest' });
+}
+const vfExt = () => { $('#vf-keys [data-k="2"]').hidden = $('#vf-ext').checked; };
+const closeMenu = () => { stopRec(); player($('#vf-audio')); $('#v-form').hidden = true; vMenu = ''; };
+function rulesForm(r) {
+  $('#vr-ring').value = r.ring; $('#vr-hours').checked = r.hours; $('#vr-from').value = r.from; $('#vr-to').value = r.to;
+  $('#vr-tz').replaceChildren(...r.zones.map((z) => new Option({ 'Asia/Tehran': 'تهران', 'Europe/Berlin': 'برلین' }[z] || z, z))); $('#vr-tz').value = r.tz;
+  $('#vr-days').replaceChildren(...DAYS.map(([v, t]) => el('label', { className: 'ck' }, el('input', { type: 'checkbox', value: v, checked: r.days.includes(v) }), t)));
+  targetPick($('#vr-noanswer'), r.noanswer, 'قطع شود'); targetPick($('#vr-closed'), r.closed || 'vm'); $('#vr-box').hidden = !r.hours;
+}
+const who = (n) => { const e = sipData.endpoints.find((x) => x.name === n); return e ? epName(e) : n; };
+async function voice(form) {
+  const s = sipData = await api('sip');
+  $('#v-off').hidden = !!s.configured; $('#v-on').hidden = !s.configured;
+  if (!s.configured) return;
+  const v = vData = await api('voice'), eps = s.endpoints;
+  const lines = eps.filter((e) => e.kind !== 'user' && (!e.base || e.registered)).flatMap((e) => e.kind === 'phone' ? [[e, '1'], [e, '2']] : [[e, '']]);
+  fill('#v-in', lines.map(([e, k]) => {
+    const id = e.name + (k ? '.' + k : ''), box = el('div', { className: 'stack inpick' }), inb = e.inbound || {}, base = k && inb[''];
+    targetPick(box, inb[k], base ? 'مثل خود گوشی: ' + targetName(base) : 'پیش‌فرض: ' + targetName(s.default_in), 'مقصد ' + lineName(id));
+    box.addEventListener('change', run(async () => { if (box.querySelector('select').value === 'list' && !box.querySelector('input:checked')) return; await api('sip_inbound', { line: id, target: targetOf(box) }); say('ذخیره شد: ' + lineName(id)); }));
+    return el('div', { className: 'row' }, tile(k ? 'sim' : 'tower', 'ind'), el('div', { className: 'm' }, el('b', { textContent: lineName(id) }), el('br'), el('small', { textContent: e.registered ? 'وصل است' : 'آفلاین' })), box);
+  }), 'هنوز گوشی سیم‌کارت یا ارائه‌دهنده‌ای نیست؛ از «دروازه SIP» اضافه کنید.');
+  fill('#v-menus', v.menus.map((m) => el('div', { className: 'row' }, tile('phone'), el('div', { className: 'm' }, el('b', { textContent: m.label }), el('br'),
+    el('small', { textContent: Object.entries(m.keys).map(([d, t]) => num(d) + ': ' + targetName(t)).concat(m.ext ? 'گرفتن داخلی' : []).join('، ') })), el('button', { className: 'btn', ariaLabel: 'ویرایش ' + m.label, title: 'ویرایش', on: () => menuForm(m) }, icon('pen')))), 'هنوز منویی نیست. بعد از ساختن، بالا آن را مقصد یک خط کنید.');
+  fill('#v-msgs', v.messages.map((m) => { const box = el('div', { className: 'm' }, el('b', {}, el('bdi', { textContent: m.from || 'بدون شماره' })), el('br'), el('small', { textContent: `${when(m.ts)}، ${mins(m.seconds)}، ${lineName(m.line)}` }));
+    return el('div', { className: 'row' }, box, el('button', { className: 'btn', textContent: 'پخش', on: run(async () => { player(box, (await api('sound', { name: m.id })).audio); box.querySelector('audio').play().catch(() => {}); }) }),
+      el('button', { className: 'btn d', textContent: 'حذف', on: run(async () => { if (confirm('این پیام صوتی حذف شود؟')) { await api('vm_remove', { id: m.id }); await voice(); } }) })); }), 'پیام صوتی نیست.');
+  const KIND = { in: ['ورودی', 'acc'], out: ['خروجی', 'ind'], int: ['داخلی', ''] }, WHAT = { vm: 'پیام‌گیر', menu: 'منوی صوتی' };
+  fill('#v-calls', v.calls.map((c) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', {}, el('bdi', { textContent: (c.kind === 'in' ? c.from : who(c.from)) || 'بدون شماره' }), ' ← ', el('bdi', { textContent: (c.kind === 'out' ? c.to : who(c.to)) || WHAT[c.what] || '—' })),
+    el('small', { textContent: [when(c.ts), c.line && lineName(c.line), c.answered ? mins(c.seconds) : ''].filter(Boolean).join('، ') })), c.answered ? null : tag('بی‌پاسخ', 'bad'), tag(...KIND[c.kind]))), 'هنوز تماسی نبوده.');
+  if (form) { closeMenu(); rulesForm(v.rules); audioPick($('#vg-audio'), v.greeting ? 'vm-greeting' : ''); $('#vg-del').hidden = !v.greeting; $('#vg-state').textContent = v.greeting ? 'پیام‌گیر با صدای شما شروع می‌شود.' : 'بدون صدا هم کار می‌کند: فقط بوق پخش می‌شود.'; }
+}
+$('#v-new').addEventListener('click', () => { menuForm(null); $('#vf-label').focus(); });
+$('#vf-cancel').addEventListener('click', closeMenu);
+$('#vf-ext').addEventListener('change', vfExt);
+$('#vr-hours').addEventListener('change', () => { $('#vr-box').hidden = !$('#vr-hours').checked; });
+$('#f-menu').addEventListener('submit', run(async () => {
+  if (recorder) throw new Error('اول ضبط را تمام کنید');
+  const b = $('#vf-save'), ext = $('#vf-ext').checked, keys = {};
+  for (const r of $('#vf-keys').children) if (!(ext && r.dataset.k === '2')) keys[r.dataset.k] = targetOf(r);
+  b.disabled = true;
+  try { await api('menu_save', { name: vMenu, label: $('#vf-label').value, ext, keys, none: targetOf($('#vf-none')), audio: $('#vf-audio').audio }); } finally { b.disabled = false; }
+  say('منو ذخیره شد'); closeMenu(); await voice();
+}));
+$('#vf-del').addEventListener('click', run(async () => { if (confirm('این منو و صدایش حذف شود؟')) { await api('menu_remove', { name: vMenu }); say('حذف شد'); closeMenu(); await voice(); } }));
+$('#f-rules').addEventListener('submit', run(async () => {
+  const hours = $('#vr-hours').checked;
+  await api('rules_save', { ring: Number($('#vr-ring').value), noanswer: targetOf($('#vr-noanswer')), hours, days: [...$('#vr-days').querySelectorAll('input:checked')].map((x) => x.value), from: $('#vr-from').value, to: $('#vr-to').value, tz: $('#vr-tz').value, closed: hours ? targetOf($('#vr-closed')) : '' });
+  say('قانون‌ها ذخیره شد');
+}));
+$('#f-greet').addEventListener('submit', run(async () => { if (recorder) throw new Error('اول ضبط را تمام کنید'); if (!$('#vg-audio').audio) throw new Error('اول صدا را ضبط یا انتخاب کنید'); await api('vm_greeting', { audio: $('#vg-audio').audio }); say('صدا ذخیره شد'); await voice(true); }));
+$('#vg-del').addEventListener('click', run(async () => { if (confirm('صدای پیام‌گیر حذف شود؟')) { await api('vm_greeting', { audio: '' }); await voice(true); } }));
 async function load() {
   await overview();
   show(true);
   $('#title').textContent = TITLES[tab];
   for (const m of document.querySelectorAll('.wrap > main')) m.hidden = m.id !== 't-' + tab;
   for (const b of document.querySelectorAll('#tabs button')) { b.classList.toggle('on', b.dataset.t === tab); b.setAttribute('aria-current', b.dataset.t === tab); }
-  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, api: () => apiPage(true), keys, sec: async () => {} }[tab])();
+  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, voice: () => voice(true), api: () => apiPage(true), keys, sec: async () => {} }[tab])();
 }
-$('#tabs').addEventListener('click', run(async (e) => { const x = e.target.closest('[data-t]'), t = x && x.dataset.t; if (t) { unmade(); editing = ''; $('#sf-title').textContent = ''; tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
+$('#tabs').addEventListener('click', run(async (e) => { const x = e.target.closest('[data-t]'), t = x && x.dataset.t; if (t) { unmade(); closeMenu(); editing = ''; $('#sf-title').textContent = ''; tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
 $('#refresh').addEventListener('click', run(load));
 $('#logout').addEventListener('click', run(async () => { await api('logout'); location.reload(); }));
 $('#more').addEventListener('click', run(() => messages(true)));

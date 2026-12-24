@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * دریافت پیامک‌های خط API در پس‌زمینه (هر ۱۵ دقیقه، کمترین فاصله مجاز اندروید) و نمایش اعلان.
+ * دریافت پیامک‌های خط API در پس‌زمینه و نمایش اعلان. دریافت فوری کار InboxPush است؛ این کار هر ۱۵ دقیقه پشتیبان آن است.
  * تنظیمات را رابط کاربری با setInboxConfig می‌فرستد، چون این کار به localStorage وب‌ویو دسترسی ندارد.
  */
 public class InboxJob extends JobService {
@@ -37,6 +37,10 @@ public class InboxJob extends JobService {
     static final long PERIOD_MS = 15 * 60 * 1000L;
     private static final int MAX_PAGES = 5;
     private static final Object LOCK = new Object();
+    /** رابط کاربری باز است و پیام تازه رسیده */
+    static volatile Runnable onNew;
+
+    static boolean enabled(Context c) { return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("enabled", false); }
 
     // ------------------------------------------------------------ JobService
 
@@ -45,7 +49,7 @@ public class InboxJob extends JobService {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                try { runOnce(InboxJob.this); } catch (Exception ignored) { }
+                try { runOnce(InboxJob.this, 0); } catch (Exception ignored) { }
                 try { Link.background(InboxJob.this); } catch (Exception ignored) { }
                 jobFinished(params, false);
             }
@@ -69,11 +73,16 @@ public class InboxJob extends JobService {
             synchronized (LOCK) {
                 SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
                 boolean same = url.equals(p.getString("svcUrl", "")) && key.equals(p.getString("svcKey", ""));
+                // وب‌ویو ممکن است پشت صفحه هم پیام بگیرد؛ آنچه کاربر ندیده نباید بی‌اعلان بماند
+                long old = p.getLong("after", 0);
+                if (same && old > 0) after = MainActivity.foreground ? Math.max(after, old) : old;
                 p.edit().putBoolean("enabled", c.optBoolean("enabled", false)).putString("svcUrl", url).putString("svcKey", key)
-                        .putLong("after", same ? Math.max(after, p.getLong("after", 0)) : after)
+                        .putLong("after", after)
                         .remove("mode").remove("token").remove("src").remove("since").remove("seen").apply();
             }
             reschedule(ctx);
+            InboxPush.apply(ctx);
+            InboxPush.poke();
         } catch (Exception ignored) { }
     }
 
@@ -96,16 +105,17 @@ public class InboxJob extends JobService {
 
     // ------------------------------------------------------------ fetch
 
-    static void runOnce(Context ctx) throws Exception {
+    /** wait: سرور تا این چند ثانیه برای پیام تازه صبر کند. خروجی: کد HTTP، یا 0 اگر وصل نشد */
+    static int runOnce(Context ctx, int wait) throws Exception {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (!p.getBoolean("enabled", false)) return;
+        if (!p.getBoolean("enabled", false)) return 0;
         String url = p.getString("svcUrl", ""), svcKey = p.getString("svcKey", "");
         long start = p.getLong("after", 0), after = start;
         // key -> پیام‌های جدید آن شماره
         Map<String, List<String>> fresh = new LinkedHashMap<>();
         for (int page = 0; page < MAX_PAGES; page++) {
-            JSONObject r = new JSONObject(MainActivity.apiCall(url, svcKey, "messages", new JSONObject().put("after", after).put("limit", 200).toString()));
-            if (r.optInt("http") != 200) return; // دفعه بعد
+            JSONObject r = new JSONObject(MainActivity.apiCall(url, svcKey, "messages", new JSONObject().put("after", after).put("limit", 200).put("wait", page == 0 ? wait : 0).toString()));
+            if (r.optInt("http") != 200) return r.optInt("http"); // دفعه بعد
             JSONObject j = new JSONObject(r.optString("body", "{}"));
             JSONArray msgs = j.getJSONArray("messages");
             for (int i = 0; i < msgs.length(); i++) {
@@ -121,12 +131,18 @@ public class InboxJob extends JobService {
         }
         synchronized (LOCK) {
             // رابط کاربری هم‌زمان خوانده یا سرور عوض شده: چیزی برای اعلان نمانده
-            if (p.getLong("after", 0) != start || !svcKey.equals(p.getString("svcKey", "")) || !url.equals(p.getString("svcUrl", ""))) return;
-            p.edit().putLong("after", after).apply();
+            if (p.getLong("after", 0) != start || !svcKey.equals(p.getString("svcKey", "")) || !url.equals(p.getString("svcUrl", ""))) return 200;
+            if (after != start) p.edit().putLong("after", after).apply();
         }
         // بار اول (یا سرور از نو راه افتاده) پیامک‌های قدیمی اعلان نشوند
-        if (start == 0 || after < start || MainActivity.foreground) return;
+        if (MainActivity.foreground) {
+            Runnable r = onNew;
+            if (after != start && r != null) r.run();
+            return 200;
+        }
+        if (start == 0 || after < start) return 200;
         for (Map.Entry<String, List<String>> e : fresh.entrySet()) notify(ctx, e.getKey(), e.getValue(), "خط API");
+        return 200;
     }
 
     // ------------------------------------------------------------ notifications
@@ -166,7 +182,7 @@ public class InboxJob extends JobService {
         PendingIntent pi = PendingIntent.getActivity(ctx, id, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         b.setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle(MainActivity.prettyPhone(key))
+                .setContentTitle(MainActivity.contactName(ctx, key))
                 .setContentText(last)
                 .setStyle(new Notification.BigTextStyle().bigText(all.toString()))
                 .setSubText(line)

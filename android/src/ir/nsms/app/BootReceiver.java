@@ -15,6 +15,7 @@ public class BootReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             GatewayService.apply(ctx);
             SipService.apply(ctx);
+            InboxPush.apply(ctx);
         }
     }
 }

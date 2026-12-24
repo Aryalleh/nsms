@@ -18,21 +18,24 @@ import time
 
 from nsms_sip import SipError
 
-VERSION = "4.14"
+VERSION = "4.17"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
 MAX_BODY = 64 * 1024
+MAX_AUDIO = 3 * 1024 * 1024               # only for BIG_OPS, and only after login
+BIG_OPS = ("menu_save", "vm_greeting")
 MIN_PW = 8                              # کمینهٔ طول رمز پنل
 COOKIE = "nsms_admin"
 log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None):
+    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None, voice=None):
         self.password, self.gw, self.panel, self.line = password.encode(), gateway, panel, line
         self.pw_file = pw_file   # فایل قابل‌نوشتن در پوشهٔ وضعیت سرویس؛ هنگام تغییر رمز بازنویسی می‌شود
         self.sip = sip           # مدیریت دروازه SIP از راه AMI (nsms_sip.Sip) یا None اگر پیکربندی نشده
+        self.voice = voice       # nsms_voice.Voice یا None
         self.started = time.time()
         self.lock = threading.Lock()
         self.sessions = {}      # sha256(token) -> expiry
@@ -69,7 +72,7 @@ class Admin:
         h.send_header("content-length", str(len(data)))
         h.send_header("cache-control", "no-store")
         h.send_header("content-security-policy",
-                      "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; font-src 'self'; img-src data:; "
+                      "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; font-src 'self'; img-src data:; media-src blob:; "
                       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'" % (nonce, nonce))
         h.send_header("x-content-type-options", "nosniff")
         h.send_header("referrer-policy", "no-referrer")
@@ -124,7 +127,7 @@ class Admin:
     def api(self, h, op):
         try:
             n = int(h.headers.get("content-length") or 0)
-            if n < 0 or n > MAX_BODY:
+            if n < 0 or n > (MAX_AUDIO if op in BIG_OPS and self._logged_in(h) else MAX_BODY):
                 raise ValueError("body too large")
             body = json.loads(h.rfile.read(n) or b"{}")
             if h.headers.get("x-nsms-admin") != "1" or not isinstance(body, dict):
@@ -276,7 +279,8 @@ class Admin:
         if not self.sip:
             return {"configured": False}
         return {"configured": True, "info": self.sip.info, "endpoints": self._sip(lambda s: s.endpoints),
-                "default_out": self._sip(lambda s: s.default_out), "default_in": self._sip(lambda s: s.default_in)}
+                "default_out": self._sip(lambda s: s.default_out), "default_in": self._sip(lambda s: s.default_in),
+                "menus": [{"name": m["name"], "label": m["label"]} for m in self._voice("menus")] if self.voice else []}
 
     def op_sip_save(self, b):
         return self._sip(lambda s: s.save, b.get("name"), b.get("label"), str(b.get("kind") or "user"),
@@ -289,6 +293,48 @@ class Admin:
 
     def op_sip_remove(self, b):
         self._sip(lambda s: s.remove, b.get("name"))
+        return {"ok": True}
+
+    # ------------------------------------------------------------ voice menus, voicemail, call history
+
+    def _voice(self, fn, *args):
+        if not self.voice:
+            raise ValueError("دروازه SIP روی این سرور پیکربندی نشده")
+        try:
+            return getattr(self.voice, fn)(*args)
+        except SipError as e:
+            raise ValueError(str(e))
+        except OSError:
+            raise ValueError("سرور SIP پاسخ نداد")
+
+    def op_sip_inbound(self, b):
+        self._sip(lambda s: s.set_inbound, b.get("line"), b.get("target"))
+        return {"ok": True}
+
+    def op_voice(self, b):
+        return {"menus": self._voice("menus"), "rules": self._voice("rules"), "messages": self._voice("voicemail"),
+                "greeting": os.path.exists(self.voice._path("vm-greeting")), "calls": self._voice("calls")}
+
+    def op_menu_save(self, b):
+        return self._voice("menu_save", b)
+
+    def op_menu_remove(self, b):
+        self._voice("menu_remove", b.get("name"))
+        return {"ok": True}
+
+    def op_rules_save(self, b):
+        self._voice("rules_save", b)
+        return {"ok": True}
+
+    def op_sound(self, b):
+        return {"audio": self._voice("sound", b.get("name"))}
+
+    def op_vm_greeting(self, b):
+        self._voice("greeting", b.get("audio"))
+        return {"ok": True}
+
+    def op_vm_remove(self, b):
+        self._voice("voicemail_remove", b.get("id"))
         return {"ok": True}
 
     # ------------------------------------------------------------ the Navatel API line
