@@ -1,7 +1,7 @@
 {
   "name": "nsms",
   "version": "1.0.0",
-  "description": "nsms: Android GSM gateway. This file only starts the old Navatel web form (server.js)",
+  "description": "nsms: self-hosted VoIP service with Android phones as SIM lines. This file only starts the old Navatel web form (server.js)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

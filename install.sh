@@ -4,7 +4,7 @@
 # Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 #
 # Installs or updates the nsms server (nsms-inbox: API-line inbox, phone gateway, admin panel) on a systemd Linux.
-#   curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/main/install.sh | sudo bash
 #
 # Options (after "bash -s --"):  --domain sms.example.com   also set up HTTPS with Caddy (only if ports 80/443 are free)
 #                                --uninstall                stop and remove the service; config and data are kept
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 REPO=aryalleh/nsms
-REF=${NSMS_REF:-api-inbox}
+REF=${NSMS_REF:-main}
 ROOT=${NSMS_ROOT:-}                       # tests only: install under this directory
 APP=$ROOT/opt/nsms-inbox
 CONF=$ROOT/etc/nsms-inbox.env
