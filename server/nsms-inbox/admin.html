@@ -107,16 +107,19 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <section class="card"><div class="hd"><h2>اطلاعات سرور</h2></div><dl id="sip-info"></dl></section></div>
 <div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۳ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
 <section class="card"><form id="f-sip"><div><h2 id="sf-title"></h2><small id="sf-sub"></small></div>
-<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="phone">گوشی سیم‌کارت (تماس ورودی و خروجی)</option><option value="trunk">ارائه‌دهنده SIP دلخواه (ترانک)</option></select></label>
+<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="phone">گوشی سیم‌کارت (تماس ورودی و خروجی)</option><option value="trunk">ارائه‌دهنده SIP دلخواه (ترانک)</option><option value="nava" hidden>نواتل با کد پیامکی (شماره شخصی)</option></select></label>
 <label>نام نمایشی<input id="sf-label" maxlength="40" placeholder="مثلاً لپ‌تاپ"></label>
-<label>نام کاربری<input id="sf-name" dir="ltr" maxlength="30" required autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9_\-]+" title="حروف کوچک انگلیسی، عدد، - و _" placeholder="laptop"></label>
+<label id="sf-name-l">نام کاربری<input id="sf-name" dir="ltr" maxlength="30" required autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9_\-]+" title="حروف کوچک انگلیسی، عدد، - و _" placeholder="laptop"></label>
 <label id="sf-ext-l">شماره داخلی<input id="sf-ext" dir="ltr" inputmode="numeric" maxlength="3" pattern="2[0-9][1-9]|2[1-9]0" title="از 201 تا 299" placeholder="201"><small>۲۰۱ تا ۲۹۹؛ خالی بگذارید تا خودکار داده شود.</small></label>
 <label id="sf-pass-l">رمز عبور<span class="pw"><input id="sf-pass" type="password" dir="ltr" autocomplete="new-password" maxlength="64"><button type="button" data-eye="sf-pass" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span><small id="sf-pass-h"></small></label>
+<div id="sf-nava" class="stack"><p class="note" id="nv-note"></p><label>شماره نواتل شما<input id="nv-phone" inputmode="tel" dir="ltr" maxlength="20" autocomplete="off" placeholder="09121234567"></label>
+<label id="nv-code-l">کدی که پیامک شد<input id="nv-code" inputmode="numeric" dir="ltr" maxlength="8" autocomplete="one-time-code"></label><button class="btn" type="button" id="nv-go"></button></div>
 <div id="sf-trunk" class="stack"><label>نشانی سرور ارائه‌دهنده<input id="tr-host" dir="ltr" maxlength="100" autocapitalize="none" autocomplete="off" placeholder="sip.example.com"></label>
 <label>راه اتصال<select id="tr-transport"><option value="udp">UDP</option><option value="tcp">TCP</option><option value="tls">TLS (رمزنگاری‌شده)</option></select></label>
 <label>پورت<input id="tr-port" dir="ltr" inputmode="numeric" maxlength="5" pattern="[0-9]*" placeholder="5060"></label>
 <label>نام کاربری نزد ارائه‌دهنده<input id="tr-user" dir="ltr" maxlength="64" autocapitalize="none" autocomplete="off"></label>
 <label>شماره‌ای که مخاطب می‌بیند<input id="tr-caller" dir="ltr" maxlength="64" autocomplete="off"><small>خالی یعنی همان نام کاربری.</small></label>
+<label>قالب شماره هنگام تماس<select id="tr-format"><option value="">همان که گرفته شده (0912…)</option><option value="98">با ۹۸ (98912…)</option><option value="+98">با ‎+۹۸ (+98912…)</option></select><small>نواتل فقط قالب ۹۸ را قبول می‌کند.</small></label>
 <label class="ck"><input type="checkbox" id="tr-register">ثبت‌نام نزد ارائه‌دهنده (برای تماس ورودی معمولاً لازم است)</label></div>
 <fieldset id="sf-out"><legend>تماس با شماره‌ها از، به ترتیب</legend></fieldset>
 <fieldset id="sf-in"><legend>تماس ورودی این خط به چه کسی زنگ بخورد</legend></fieldset>
@@ -378,11 +381,21 @@ function targetOf(box) {
   if (!l.length) throw new Error('دست‌کم یک کاربر برای تماس ورودی انتخاب کنید');
   return l.join(',');
 }
+// شماره شخصی نواتل: ورود با کد پیامکی
+const NAVA = { registered: 'وارد شده و وصل است.', connecting: 'در حال وصل شدن…', login: 'نواتل ورود قبلی را قبول نمی‌کند؛ دوباره وارد شوید.', lost: 'ورود این شماره روی سرور نیست؛ دوباره وارد شوید.', down: 'سرویس نواتل روی سرور پاسخ نمی‌دهد.' };
+let navaRef = '';
+const navaOf = () => { const e = sipData.endpoints.find((x) => x.name === editing); return e && e.trunk && e.trunk.otp; };
 function kindUi() {
   const k = $('#sf-kind').value, base = sipData.endpoints.some((e) => e.name === editing && e.base);
-  $('#sf-trunk').hidden = k !== 'trunk'; $('#sf-out').hidden = k === 'trunk';
-  $('#sf-in').hidden = k === 'user'; $('#sf-in1').hidden = $('#sf-in2').hidden = k !== 'phone';
-  $('#sf-ext-l').hidden = k === 'trunk' || base; $('#tr-host').required = k === 'trunk';
+  const otp = navaOf(), nava = k === 'nava';
+  $('#sf-trunk').hidden = k !== 'trunk' || !!otp; $('#sf-out').hidden = k === 'trunk' || nava;
+  $('#sf-nava').hidden = !nava && !otp; $('#sf-name-l').hidden = nava; $('#sf-name').disabled = nava || !!editing; $('#sf-save').hidden = nava;
+  $('#sf-pass-l').hidden = nava || base || !!otp;
+  $('#nv-phone').disabled = !!otp || !!navaRef; $('#nv-code-l').hidden = !navaRef;
+  $('#nv-go').textContent = navaRef ? (otp ? 'ورود' : 'ورود و ساخت خط') : otp ? 'ورود دوباره با پیامک' : 'فرستادن کد'; $('#nv-go').classList.toggle('p', nava || !!navaRef);
+  $('#nv-note').textContent = otp ? NAVA[sipData.endpoints.find((e) => e.name === editing).login] || '' : 'با شماره خودتان وارد می‌شوید، مثل خود اپ نواتل. رمز SIP لازم نیست.';
+  $('#sf-in').hidden = k === 'user' || nava; $('#sf-in1').hidden = $('#sf-in2').hidden = k !== 'phone';
+  $('#sf-ext-l').hidden = k === 'trunk' || nava || base; $('#tr-host').required = k === 'trunk' && !otp;
   $('#sf-pass-h').textContent = editing ? 'خالی بماند، رمز عوض نمی‌شود.' : k === 'trunk' ? 'رمزی که ارائه‌دهنده به شما داده است.' : 'خالی بگذارید تا سرور یک رمز قوی بسازد.';
 }
 // خط‌های خروجی هر نفر؛ هر لمس همان لحظه ذخیره می‌شود
@@ -414,6 +427,7 @@ async function sip() {
   const r = sipData = await api('sip');
   $('#sip-off').hidden = !!r.configured; $('#sip-on').hidden = !r.configured;
   if (!r.configured) return;
+  $('#sf-kind option[value=nava]').hidden = !r.navatel;
   const phones = r.endpoints.filter((e) => e.kind === 'phone'), trunks = r.endpoints.filter((e) => e.kind === 'trunk'), i = r.info;
   const first = r.default_out.split(',')[0], dl = r.endpoints.find((e) => e.name === first.split('.')[0]);
   $('#gw-name').textContent = dl ? lineName(first) : 'انتخاب نشده';
@@ -422,7 +436,7 @@ async function sip() {
   linesDraw();
   $('#sip-count').textContent = `${num(r.endpoints.length - phones.length - trunks.length)} کاربر، ${num(phones.length)} گوشی، ${num(trunks.length)} ارائه‌دهنده`;
   const route = (e) => e.route === 'none' ? 'فقط تماس داخلی' : 'خروجی: ' + (e.route ? e.route.split(',').map(lineName).join(' ← ') : 'پیش‌فرض');
-  const about = (e) => e.kind === 'trunk' ? 'ارائه‌دهنده SIP · ' + e.trunk.host : e.kind === 'phone' ? 'گوشی سیم‌کارت' : route(e);
+  const about = (e) => e.kind === 'trunk' ? (e.trunk.otp ? 'نواتل با پیامک · 0' + e.trunk.otp.phone.slice(2) + (e.login && e.login !== 'registered' ? ' · ' + NAVA[e.login] : '') : 'ارائه‌دهنده SIP · ' + e.trunk.host) : e.kind === 'phone' ? 'گوشی سیم‌کارت' : route(e);
   fill('#sip-eps', r.endpoints.map((e) => el('div', { className: 'row' + (e.name === editing ? ' sel' : '') }, tile(e.kind === 'phone' ? 'sim' : e.kind === 'trunk' ? 'tower' : 'phone', e.kind === 'user' ? '' : 'ind'),
     el('div', { className: 'm' }, el('div', {}, el('b', { textContent: epName(e) }), ' ', el('small', {}, el('bdi', { textContent: e.label ? e.name : '' })), e.ext ? el('small', { textContent: ' · داخلی ' + num(e.ext) }) : null), el('small', { textContent: about(e) })),
     e.busy ? tag('در مکالمه', 'am') : null, tag(e.registered ? (e.kind === 'trunk' ? 'وصل' : 'ثبت‌شده') : 'آفلاین', e.registered ? 'ok' : ''),
@@ -439,9 +453,10 @@ function sipForm(e) {
   $('#sf-ext').value = e ? e.ext : ''; 
   $('#sf-pass').value = ''; $('#sf-pass-l').hidden = !!(e && e.base);
   const t = (e && e.trunk) || { transport: 'udp', register: true }, inb = (e && e.inbound) || {};
-  $('#tr-host').value = t.host || ''; $('#tr-port').value = t.port || ''; $('#tr-transport').value = t.transport; $('#tr-user').value = t.user || ''; $('#tr-caller').value = t.caller || ''; $('#tr-register').checked = !!t.register;
+  $('#tr-host').value = t.host || ''; $('#tr-port').value = t.port || ''; $('#tr-transport').value = t.transport; $('#tr-user').value = t.user || ''; $('#tr-caller').value = t.caller || ''; $('#tr-format').value = t.format || ''; $('#tr-register').checked = !!t.register;
   routePick($('#sf-out'), e ? e.route : '', editing, true);
   targetPick($('#sf-in'), inb[''], 'پیش‌فرض'); targetPick($('#sf-in1'), inb['1'], 'مثل خود گوشی'); targetPick($('#sf-in2'), inb['2'], 'مثل خود گوشی');
+  navaRef = ''; $('#nv-phone').value = t.otp ? '0' + t.otp.phone.slice(2) : ''; $('#nv-code').value = '';
   kindUi();
   $('#sf-save').textContent = e ? 'ذخیره تغییرات' : 'ساختن';
   $('#sf-cancel').hidden = !e; $('#sf-del').hidden = !e || e.base;
@@ -462,7 +477,21 @@ $('#made-ok').addEventListener('click', unmade);
 $('#made-tr').addEventListener('change', () => { if (madeUser) made(madeUser); });
 $('#sip-new').addEventListener('click', () => { sipForm(null); $('#sf-label').focus(); });
 $('#sf-cancel').addEventListener('click', () => sipForm(null));
-$('#sf-kind').addEventListener('change', kindUi);
+$('#sf-kind').addEventListener('change', () => { navaRef = ''; kindUi(); });
+$('#nv-go').addEventListener('click', run(async () => {
+  const b = $('#nv-go'); b.disabled = true;
+  try {
+    if (!navaRef) {
+      navaRef = (await api('nava_start', { phone: $('#nv-phone').value })).ref; $('#nv-code').value = '';
+      say('کد پیامک شد'); kindUi(); $('#nv-code').focus();
+    } else {
+      const r = await api('nava_finish', { ref: navaRef, otp: $('#nv-code').value.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)), label: $('#sf-label').value });
+      navaRef = ''; await sip(); sipForm(sipData.endpoints.find((e) => e.name === r.name));
+      say(r.state === 'registered' ? 'وارد شد و خط آماده است' : 'وارد شد؛ خط در حال وصل شدن است');
+    }
+  } catch (e) { if (/دوباره کد/.test(e.message)) { navaRef = ''; kindUi(); } throw e; } finally { b.disabled = false; }
+}));
+$('#sf-nava').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#nv-go').click(); } });
 $('#tr-transport').addEventListener('change', () => { const p = $('#tr-port'), tls = $('#tr-transport').value === 'tls'; p.placeholder = tls ? '5061' : '5060'; if (p.value === (tls ? '5060' : '5061')) p.value = ''; });
 $('#f-def').addEventListener('submit', run(async () => { await api('sip_default', { out: sipData.default_out, in: targetOf($('#def-in')) }); say('ذخیره شد'); document.activeElement.blur(); await sip(); }));
 $('#f-sip').addEventListener('submit', run(async () => {
@@ -470,7 +499,7 @@ $('#f-sip').addEventListener('submit', run(async () => {
   try {
     const r = await api('sip_save', { create: !editing, name: $('#sf-name').value.trim(), label: $('#sf-label').value, kind, password: $('#sf-pass').value, ext: $('#sf-ext').value.trim(), route: kind === 'trunk' ? '' : routeOf($('#sf-out')),
       inbound: kind === 'user' ? {} : { '': targetOf($('#sf-in')), ...(kind === 'phone' ? { 1: targetOf($('#sf-in1')), 2: targetOf($('#sf-in2')) } : {}) },
-      trunk: kind !== 'trunk' ? null : { host: $('#tr-host').value, port: $('#tr-port').value, transport: $('#tr-transport').value, user: $('#tr-user').value, caller: $('#tr-caller').value, register: $('#tr-register').checked } });
+      trunk: kind !== 'trunk' ? null : { host: $('#tr-host').value, port: $('#tr-port').value, transport: $('#tr-transport').value, user: $('#tr-user').value, caller: $('#tr-caller').value, format: $('#tr-format').value, register: $('#tr-register').checked } });
     say('ذخیره شد'); await sip(); sipForm(null);
     if (r.password) made({ ...r, kind }); else unmade();
   } finally { b.disabled = false; }

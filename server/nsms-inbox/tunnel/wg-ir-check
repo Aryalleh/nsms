@@ -69,16 +69,20 @@ def rules(dev):
 
 
 def apply(want):
-    have = {}
+    have, changed = {}, set()
     r = run("ip", "-j", "-4", "route", "show", "table", TABLE, check=False)      # fails while the table is still empty
     for r in json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else []:
         have[r["dst"] if "/" in r["dst"] else r["dst"] + "/32"] = "direct" if r.get("type") == "throw" else "ir"
     for n in have:
         if have[n] != want.get(n):
             run("ip", "route", "del", *(("throw",) if have[n] == "direct" else ()), n, "table", TABLE); print("del", n, have[n])
+            changed.add(n)
     for n, out in want.items():
         if have.get(n) != out:
             run("ip", "route", "add", *(("throw", n) if out == "direct" else (n, "dev", IF, "src", LOCAL)), "table", TABLE); print("add", n, out)
+            changed.add(n)
+    for n in changed:       # open connections stay on the old way: close those that programs here opened, they connect again
+        run("ss", "-K", "dst", n, "sport", ">=", ":32768", check=False)
 
 
 def main():

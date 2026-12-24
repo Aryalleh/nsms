@@ -18,7 +18,7 @@ import time
 
 from nsms_sip import SipError
 
-VERSION = "4.19"
+VERSION = "4.21"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
@@ -31,11 +31,12 @@ log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None, voice=None, routes=None):
+    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None, voice=None, routes=None, navatel=None):
         self.password, self.gw, self.panel, self.line = password.encode(), gateway, panel, line
         self.pw_file = pw_file   # فایل قابل‌نوشتن در پوشهٔ وضعیت سرویس؛ هنگام تغییر رمز بازنویسی می‌شود
         self.sip = sip           # مدیریت دروازه SIP از راه AMI (nsms_sip.Sip) یا None اگر پیکربندی نشده
         self.voice = voice       # nsms_voice.Voice یا None
+        self.navatel = navatel   # nsms_navatel.Navatel یا None
         self.routes = routes     # nsms_routes.Routes یا None
         self.started = time.time()
         self.lock = threading.Lock()
@@ -279,7 +280,17 @@ class Admin:
     def op_sip(self, b):
         if not self.sip:
             return {"configured": False}
-        return {"configured": True, "info": self.sip.info, "endpoints": self._sip(lambda s: s.endpoints),
+        eps = self._sip(lambda s: s.endpoints)
+        otps = [e for e in eps if e.get("trunk", {}).get("otp")]
+        if otps and self.navatel:
+            try:
+                states = self.navatel.states()
+            except ValueError:
+                states = None
+            for e in otps:
+                e["login"] = "down" if states is None else states.get(e["trunk"]["otp"]["id"], "lost")
+                e["registered"] = e["login"] == "registered"     # آستریسک هر ۱۵ ثانیه می‌پرسد؛ این وضعیت همین لحظه است
+        return {"configured": True, "navatel": bool(self.navatel), "info": self.sip.info, "endpoints": eps,
                 "default_out": self._sip(lambda s: s.default_out), "default_in": self._sip(lambda s: s.default_in),
                 "menus": [{"name": m["name"], "label": m["label"]} for m in self._voice("menus")] if self.voice else []}
 
@@ -299,8 +310,41 @@ class Admin:
             self._sip(lambda s: s.set_default, b.get("route"))
         return {"ok": True}
 
+    def _navatel(self):
+        if not self.navatel or not self.sip:
+            raise ValueError("سرویس نواتل روی این سرور راه‌اندازی نشده")
+        return self.navatel
+
+    def op_nava_start(self, b):
+        r = self._navatel().start(b.get("phone"))
+        log.info("navatel code requested")
+        return r
+
+    def op_nava_finish(self, b):
+        r = self._navatel().finish(b.get("ref"), b.get("otp"))
+        eps = self._sip(lambda s: s.endpoints)
+        old = next((e for e in eps if e.get("trunk", {}).get("otp", {}).get("phone") == r["phone"]), None)
+        name = old["name"] if old else next(n for n in ("nava%d" % i for i in range(1, 99)) if all(e["name"] != n for e in eps))
+        if not old or old["trunk"]["otp"]["id"] != r["id"]:
+            label = old["label"] if old else b.get("label") or "نواتل 0" + r["phone"][2:]
+            try:
+                self._sip(lambda s: s.save, name, label, "trunk", create=not old, trunk={"format": old["trunk"]["format"] if old else "98"},
+                          inbound=old["inbound"] if old else None, otp=r)
+            except ValueError:
+                if not old:
+                    self.navatel.remove(r["id"])
+                raise
+        log.info("navatel number %d logged in: %s", r["id"], r["state"])
+        return {"name": name, "state": r["state"], "created": not old}
+
     def op_sip_remove(self, b):
+        otp = next((e["trunk"]["otp"] for e in self._sip(lambda s: s.endpoints) if e["name"] == b.get("name") and e.get("trunk", {}).get("otp")), None)
         self._sip(lambda s: s.remove, b.get("name"))
+        if otp and self.navatel:
+            try:
+                self.navatel.remove(otp["id"])
+            except ValueError as e:
+                log.warning("navatel number %d not signed off: %s", otp["id"], e)
         return {"ok": True}
 
     # ------------------------------------------------------------ voice menus, voicemail, call history

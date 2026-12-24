@@ -202,6 +202,29 @@ eu-1 can reach chosen destinations with the address 188.121.115.11. Panel: «م�
 - Outgoing only. For a SIP provider, signalling goes through the tunnel, but Asterisk still announces 87.106.5.192 for the sound; test the sound both ways.
 - Tunnel off (`systemctl stop wg-quick@wg-ir`): the destinations go out directly again. Tunnel broken but on: they are unreachable until it reconnects, normally within a minute.
 
+### Personal Navatel numbers (navatel-gw)
+
+`server/navatel-gw/` lets somebody use their own Navatel number as a line, with a login by SMS code as in the Navatel app. In the panel: SIP page, "تازه", kind "نواتل با کد پیامکی". The panel shows this kind only if the service is set up.
+
+- Navatel side: SIP over WebSocket and WebRTC sound. Asterisk side: plain SIP and RTP on this server only; every number has its own address `127.0.1.<id>:5062` and is a normal trunk (`nava1`, ...), so outgoing lines, incoming targets and menus work as for any provider. Sound is Opus on both sides and is not converted in between.
+- The tokens are as good as a password: they are only in `/var/lib/private/navatel-gw/accounts.json` (mode 600), never in the panel, the log or a backup of the panel. The service renews them itself. If Navatel refuses the renewal, the panel says so and "ورود دوباره با پیامک" logs in again on the same line.
+- The panel talks to the service on `127.0.0.1:8092` with `NAVATEL_KEY`. One SMS per number and minute, ten per hour in total.
+- Navatel's chat messages are refused by this service, so that the Navatel app still gets them.
+- The address `voice.navaphone.com` has to go through the Iranian address (routing table).
+
+Setup, as root, with the repo's `server/navatel-gw` in the current directory:
+
+```sh
+apt-get install --no-install-recommends nodejs npm     # Node.js 20 or newer; npm is only needed for the next step
+install -d /opt/navatel-gw && cp *.mjs package.json package-lock.json /opt/navatel-gw/ && (cd /opt/navatel-gw && npm ci --omit=dev)
+umask 077; printf 'NAVATEL_KEY=%s\nASTERISK_ADDR=<public IP>:5070\n' "$(openssl rand -hex 24)" > /etc/navatel-gw.env
+install -m 644 navatel-gw.service /etc/systemd/system/
+install -D -m 644 nsms-inbox-navatel.conf /etc/systemd/system/nsms-inbox.service.d/navatel.conf
+systemctl daemon-reload && systemctl enable --now navatel-gw && systemctl restart nsms-inbox
+```
+
+`ASTERISK_ADDR` is the address of `transport-trunk-udp`. Asterisk needs an Opus codec module. Log: `journalctl -u navatel-gw`.
+
 ## 7. Updating the server
 
 1. Back up `/opt/nsms-inbox`, `extensions.conf`, `pjsip.conf`, `pjsip_wizard.conf` and `gateway.db`.
@@ -259,6 +282,7 @@ registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` noti
 | Connected, but silent on a softphone | 10000–10100/udp blocked |
 | Keys do nothing in a menu | On a SIM call: is the helper running? For a provider added before 4.17, open it in the panel and save it again |
 | Provider not registered | `pjsip show registrations`; username, port, UDP, TCP or TLS |
+| Provider registered, but every call out ends at once | Look at its answer: `asterisk -rx "pjsip set history on"`, call, `pjsip show history`. Navatel (`voice.navaphone.com`): `480` with cause 63 = the call came from a foreign address, route it through 188.121.115.11; `403` or `404` = number not in the form 98... |
 
 Useful on the server:
 

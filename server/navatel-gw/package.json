@@ -1,0 +1,12 @@
+{
+  "name": "navatel-gw",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Personal Navatel numbers (login by SMS code) as SIP lines for Asterisk",
+  "main": "gateway.mjs",
+  "dependencies": {
+    "werift": "0.29.4",
+    "ws": "8.23.4"
+  }
+}

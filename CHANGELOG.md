@@ -2,6 +2,16 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.21 (2026-12-24, server only; not yet tried with a real Navatel login)
+
+- Panel: a personal Navatel number can be a SIP line. Enter the number and the code from the SMS; no SIP password is needed. New kind "نواتل با کد پیامکی"
+- New optional service `server/navatel-gw/` (Node.js) that keeps these numbers logged in and passes calls on to Asterisk in both directions, with key presses
+
+## 4.20 (2026-12-24, server only)
+
+- SIP providers: number format (as dialed, 98..., +98...). Navatel only accepts 98..., and only from an Iranian address
+- Routing table: open connections to a changed destination are closed, so they move to the new way at once
+
 ## 4.19 (2026-12-24, admin panel only)
 
 - SIP page: choose each person's outgoing lines by tapping them; the number on a line is its order, and every tap is saved at once

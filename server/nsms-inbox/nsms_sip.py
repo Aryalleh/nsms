@@ -95,6 +95,7 @@ class Sip:
         nsms-user/<name> = user|phone|trunk
         nsms-out/<name>  = none یا فهرست خط‌ها به ترتیب؛ هر خط: <phone>، <phone>.<سیم ۱|۲> یا <trunk>
         nsms-in/<خط>     = all|none|vm|@<منو> یا فهرست کاربران و گوشی‌ها          nsms/default-out، nsms/default-in، nsms/all-users
+        nsms-fmt/<trunk> = 98|+98  قالب شماره برای این ارائه‌دهنده؛ نبودن یعنی همان که گرفته شده
         nsms-ext/<201..299> = <name>      nsms-extof/<name> = <شماره داخلی>
     """
 
@@ -213,6 +214,7 @@ class Sip:
         meta = {r["name"]: r for r in self.rows("SELECT name,label,kind,cfg FROM sip_users")} if self.rows else {}
         exts = self._exts(live)
         regs = self._regs() if any(m["kind"] == "trunk" for m in meta.values()) else {}
+        fmts = self._db("nsms-fmt") if any(m["kind"] == "trunk" for m in meta.values()) else {}
         res = []
         for name, state in live.items():
             m = meta.get(name, {})
@@ -230,6 +232,7 @@ class Sip:
             })
             if m.get("kind") == "trunk":
                 res[-1]["trunk"] = c = json.loads(m.get("cfg") or "{}")
+                c["format"] = fmts.get(name, "")
                 if c.get("register"):
                     res[-1]["state"] = regs.get(name, "")
                     res[-1]["registered"] = regs.get(name) == "Registered"
@@ -341,9 +344,9 @@ class Sip:
         host, tls = "%s:%d" % (c["host"], c["port"]), c["transport"] == "tls"
         kv = [("type", "wizard"), ("transport", "transport-tls" if tls else "transport-trunk-" + c["transport"]), ("remote_hosts", host),
               ("sends_auth", "yes" if c["user"] else "no"), ("sends_registrations", "yes" if c["register"] else "no"),
-              ("endpoint/context", "from-trunk"), ("endpoint/disallow", "all"), ("endpoint/allow", "alaw,ulaw"),
+              ("endpoint/context", "from-trunk"), ("endpoint/disallow", "all"), ("endpoint/allow", "opus" if c.get("otp") else "alaw,ulaw"),
               ("endpoint/direct_media", "no"), ("endpoint/rtp_symmetric", "yes"), ("endpoint/force_rport", "yes"),
-              ("endpoint/from_domain", c["host"]), ("aor/qualify_frequency", "60"),
+              ("endpoint/from_domain", c["host"]), ("aor/qualify_frequency", "15" if c.get("otp") else "60"),
               ("endpoint/dtmf_mode", "auto")]       # کلیدهای منوی صوتی، هر جور که ارائه‌دهنده بفرستد
         if c["caller"] or c["user"]:
             kv.append(("endpoint/from_user", c["caller"] or c["user"]))
@@ -360,7 +363,7 @@ class Sip:
         acts = [] if create else [("DelCat", name, None, None)]
         self.ami.update_config(MANAGED_FILE, acts + [("NewCat", name, None, None)] + [("Append", name, k, v) for k, v in kv])
 
-    def save(self, name, label="", kind="user", password="", route="", create=False, ext="", inbound=None, trunk=None):
+    def save(self, name, label="", kind="user", password="", route="", create=False, ext="", inbound=None, trunk=None, otp=None):
         """ساخت یا ویرایش؛ هنگام ساخت، رمزِ خالی یعنی خود سرور رمز قوی بسازد. رمز فقط همین‌جا برگردانده می‌شود."""
         name = self._name(name)
         label = " ".join(str(label or "").split())[:40]
@@ -371,7 +374,15 @@ class Sip:
         if kind not in ("user", "phone", "trunk"):
             raise SipError("نوع نامعتبر است")
         inbound = inbound if isinstance(inbound, dict) else {}
-        cfg = self._trunk(trunk) if kind == "trunk" else None
+        # otp: شماره شخصی نواتل {id, phone}؛ خط آن سرویس navatel-gw روی همین سرور است و نشانی‌اش را پنل عوض نمی‌کند
+        if kind == "trunk" and not otp and not create:
+            otp = next((e["trunk"]["otp"] for e in self.endpoints() if e["name"] == name and e.get("trunk", {}).get("otp")), None)
+        cfg = self._trunk({"host": "127.0.1.%d" % otp["id"], "port": 5062, "transport": "udp"} if otp else trunk) if kind == "trunk" else None
+        if otp:
+            cfg["otp"] = {"id": int(otp["id"]), "phone": str(otp["phone"])}
+        fmt = str((trunk or {}).get("format") or "") if cfg else ""
+        if fmt not in ("", "98", "+98"):
+            raise SipError("قالب شماره نامعتبر است")
         # رمز ترانک را ارائه‌دهنده تعیین می‌کند، پس حداقل طول ندارد
         if password and not re.fullmatch(r"[!-~]{%d,64}" % (1 if cfg else 10), password) or any(c in password for c in "\"';\\"):
             raise SipError("رمز باید ۱۰ تا ۶۴ نویسه انگلیسی و بدون فاصله، گیومه، ; یا \\ باشد")
@@ -412,6 +423,8 @@ class Sip:
                           "ON CONFLICT(name) DO UPDATE SET label=excluded.label, kind=excluded.kind, cfg=excluded.cfg",
                           (name, label, kind, time.time(), json.dumps(cfg) if cfg else None))
             self._put("nsms-user", name, kind)
+            if cfg:
+                self._set("nsms-fmt", name, fmt)
             self._put_in(name, kind, inbound)
             self._sync_users()
             if name not in BASE and not cfg:
@@ -482,6 +495,7 @@ class Sip:
             self.ami.update_config(MANAGED_FILE, [("DelCat", name, None, None)])
             self._drop("nsms-user", name)
             self._drop("nsms-out", name)
+            self._drop("nsms-fmt", name)
             self._put_in(name, "user", {})
             self._sync_users()
             for fam, k, v in self._target_keys():                      # کاربر حذف‌شده از فهرست زنگ خوردن هم برود
