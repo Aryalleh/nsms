@@ -44,6 +44,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nsms_admin import Admin, MIN_PW
+from nsms_routes import Routes
 from nsms_api import ApiLine
 from nsms_gateway import Gateway
 
@@ -359,7 +360,7 @@ def main():
         }, gateway.rows)
         from nsms_voice import Voice
         voice = Voice(sip, os.environ.get("VOICE_DIR", "/var/lib/nsms-voice"))
-    admin = Admin(admin_pw, gateway, panel, line, pw_file, sip, voice) if admin_pw else None
+    admin = Admin(admin_pw, gateway, panel, line, pw_file, sip, voice, Routes(os.path.join(state_dir, "routes.json"))) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
     ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin, line)).serve_forever()

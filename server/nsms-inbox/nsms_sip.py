@@ -464,6 +464,15 @@ class Sip:
             if inb:
                 self._put("nsms", "default-in", inb)
 
+    def set_route(self, name, route):
+        """خط‌های خروجی یک کاربر یا گوشی؛ خالی یعنی مسیر پیش‌فرض"""
+        name = self._name(name)
+        with self.lock:
+            eps = self.endpoints()
+            if not any(e["name"] == name and e["kind"] != "trunk" for e in eps):
+                raise SipError("این نقطه پیدا نشد")
+            self._set("nsms-out", name, self._lines(route, eps, name))
+
     def remove(self, name):
         name = self._name(name)
         if name in BASE:

@@ -44,6 +44,9 @@ main{padding:32px;display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
 .dim,small{color:var(--dim);font-size:12px}
 .row{display:flex;gap:12px;align-items:center;padding:14px 20px;border-top:1px solid var(--line)}.row>.m{flex:1;min-width:0}.row.sel{background:var(--accs)}
 .empty{padding:20px;color:var(--dim)}.body{white-space:pre-wrap;overflow-wrap:anywhere}
+.ln{display:flex;flex-wrap:wrap;gap:10px;padding-top:10px}.ln button{position:relative;display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 14px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--dim)}.ln button.on{border-color:var(--acc);background:var(--accs);color:var(--text);font-weight:700}
+.ln .n{min-width:22px;height:22px;border-radius:99px;background:#0f766e;color:#fff;font-size:12px;display:grid;place-items:center}.ln .dot{width:8px;height:8px;border-radius:9px;background:var(--bad)}.ln .dot.ok{background:#10b981}#lines .row{align-items:flex-start}
+#rt-on{display:grid;gap:24px}#rt-list select{width:auto;flex:0 1 auto;min-width:0}#rt-list bdi{overflow-wrap:anywhere}
 .tag{font-size:12px;font-weight:700;border-radius:99px;padding:1px 10px;background:var(--soft);color:var(--dim);white-space:nowrap}
 .tag.ok{background:var(--oks);color:var(--ok)}.tag.bad{background:var(--bads);color:var(--bad)}.tag.ind{background:var(--inds);color:var(--ind)}.tag.acc{background:var(--accs);color:var(--acc2)}.tag.am{background:var(--ams);color:var(--am)}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -80,7 +83,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <p class="note">پس از ۵ تلاش ناموفق، ورود از این نشانی برای ۱۵ دقیقه بسته می‌شود.</p></form><p class="tag bad" id="login-err" role="alert" hidden></p></section></main>
 <div id="app" hidden>
 <aside id="side"><div class="brand"><span class="logo"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg></span><div><b dir="ltr">nsms</b><small>پنل مدیریت</small></div></div>
-<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="voice"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg>تماس ورودی و منوی صوتی</button><button data-t="api"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>خط API نواتل</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
+<nav id="tabs"><p>نمای کلی</p><button data-t="home"><svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg>داشبورد</button><button data-t="msgs"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>پیام‌ها</button><p>دروازه‌ها</p><button data-t="sip"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>دروازه SIP</button><button data-t="voice"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg>تماس ورودی و منوی صوتی</button><button data-t="api"><svg class="ic" aria-hidden="true"><use href="#i-msg"/></svg>خط API نواتل</button><button data-t="routes"><svg class="ic" aria-hidden="true"><use href="#i-tower"/></svg>مسیر اینترنت</button><button data-t="keys"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>کلیدها و دستگاه‌ها</button><p>سیستم</p><button data-t="sec"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>امنیت و تنظیمات</button></nav>
 <div class="srv"><b>سرور روشن است</b><div class="dim" id="uptime"></div></div></aside>
 <div class="wrap"><header><h1 id="title"></h1><button class="btn" id="refresh">تازه‌سازی</button><button class="btn" id="logout">خروج</button></header>
 
@@ -97,8 +100,9 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <main id="t-sip"><section class="card" id="sip-off" hidden>دروازه SIP روی این سرور پیکربندی نشده است.</section>
 <div class="two" id="sip-on"><div class="col">
 <section class="hero"><span class="tile"><svg class="ic" aria-hidden="true"><use href="#i-sim"/></svg></span><div class="m"><small>خط خروجی پیش‌فرض</small><b id="gw-name"></b><small id="gw-sub"></small></div></section>
-<section class="card"><form id="f-def"><div><h2>مسیرهای پیش‌فرض</h2><small>برای هر کاربر یا خطی که مسیر جدا ندارد.</small></div>
-<fieldset id="def-out"><legend>تماس بیرونی، به ترتیب</legend></fieldset><fieldset id="def-in"><legend>تماس ورودی به چه کسی زنگ بخورد</legend></fieldset><button class="btn p">ذخیره مسیرها</button></form></section>
+<section class="card flush"><div class="hd"><div><h2>هر نفر با کدام خط زنگ می‌زند</h2><small>روی خط‌ها بزنید تا روشن یا خاموش شوند. شماره روی خط، ترتیب آن است: اول ۱، و اگر نشد ۲. همین خط‌ها در شماره‌گیر اپ هم دیده می‌شوند.</small></div></div><div id="lines"></div></section>
+<section class="card"><form id="f-def"><div><h2>تماس ورودی پیش‌فرض</h2><small>برای هر خطی که مقصد جدا ندارد.</small></div>
+<fieldset id="def-in"><legend>تماس ورودی به چه کسی زنگ بخورد</legend></fieldset><button class="btn p">ذخیره</button></form></section>
 <section class="card flush"><div class="hd"><div><h2>کاربران، گوشی‌ها و ارائه‌دهندگان</h2><small id="sip-count"></small></div><button class="btn p" id="sip-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>افزودن</button></div><div id="sip-eps"></div></section>
 <section class="card"><div class="hd"><h2>اطلاعات سرور</h2></div><dl id="sip-info"></dl></section></div>
 <div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۳ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
@@ -151,6 +155,11 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <label>شناسه قالب<input id="a-template" dir="ltr" inputmode="numeric" maxlength="12" required placeholder="9999"><small>قالبی که متنش فقط <bdi>#text#</bdi> باشد.</small></label>
 <label>نام متغیر متن<input id="a-param" dir="ltr" maxlength="40" placeholder="text" autocomplete="off"></label><button class="btn p">ذخیره</button></form></section></div></main>
 
+<main id="t-routes"><section class="card" id="rt-off" hidden>تونل روی این سرور راه‌اندازی نشده است.</section>
+<div id="rt-on"><section class="card flush"><div id="rt-state"></div></section>
+<section class="card"><form id="f-route"><div><h2>افزودن مسیر</h2><small>مشخص کنید سرور برای رسیدن به این مقصد با کدام آدرس بیرون برود.</small></div><div class="tools"><input id="rt-dest" dir="ltr" required maxlength="253" placeholder="1.2.3.4 یا 1.2.3.0/24 یا sip.example.com" aria-label="مقصد"><input id="rt-label" maxlength="60" placeholder="نام، مثلاً ارائه‌دهنده SIP" aria-label="نام"><select id="rt-exit" aria-label="خروج از"></select><button class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>افزودن</button></div></form></section>
+<section class="card flush"><div class="hd"><div><h2>جدول مسیرها</h2><small>اگر چند مسیر به یک مقصد بخورد، کوچک‌ترین بازه برنده است. اتصال‌هایی که از بیرون به سرور باز می‌شوند همیشه مستقیم جواب می‌گیرند.</small></div></div><div id="rt-list"></div></section></div></main>
+
 <main id="t-keys"><section class="card"><div class="hd"><div><h2>کلیدهای API</h2><small>برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا بتوانید فقط همان را باطل کنید.</small></div></div>
 <form id="f-key" class="tools"><input id="k-name" maxlength="60" required placeholder="نام کلید، مثلاً گوشی خانه" aria-label="نام کلید"><label class="ck"><input type="checkbox" id="k-api">اجازه خط API</label><button class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>ساخت کلید</button></form>
 <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود:</p><code id="k-val"></code><p class="dim">یا در اپ «دستگاه‌ها ← اسکن QR» را بزنید و این کد را بخوانید:</p><div id="k-qr" class="qr"></div></div></section>
@@ -191,7 +200,7 @@ const run = (fn) => async (e) => { if (e && e.preventDefault) e.preventDefault()
 function fill(sel, items, empty) { $(sel).replaceChildren(...(items.length ? items : [el('p', { className: 'empty', textContent: empty })])); }
 
 let ov = { devices: [] }, tab = 'home', offset = 0, dir = '', sipData = null, editing = '';
-const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', voice: 'تماس ورودی و منوی صوتی', api: 'خط API نواتل', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
+const TITLES = { home: 'داشبورد', msgs: 'پیام‌ها', sip: 'دروازه SIP', voice: 'تماس ورودی و منوی صوتی', api: 'خط API نواتل', routes: 'مسیر اینترنت', keys: 'کلیدها و دستگاه‌ها', sec: 'امنیت و تنظیمات' };
 const icon = (n) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); u.setAttribute('href', '#i-' + n); s.append(u); return s; };
 const tile = (n, c) => el('span', { className: 'tile ' + (c || '') }, icon(n));
 const tag = (t, c) => el('span', { className: 'tag ' + (c || ''), textContent: t });
@@ -376,6 +385,31 @@ function kindUi() {
   $('#sf-ext-l').hidden = k === 'trunk' || base; $('#tr-host').required = k === 'trunk';
   $('#sf-pass-h').textContent = editing ? 'خالی بماند، رمز عوض نمی‌شود.' : k === 'trunk' ? 'رمزی که ارائه‌دهنده به شما داده است.' : 'خالی بگذارید تا سرور یک رمز قوی بسازد.';
 }
+// خط‌های خروجی هر نفر؛ هر لمس همان لحظه ذخیره می‌شود
+function linesDraw() {
+  const box = $('#lines'), eps = sipData.endpoints, focus = box.contains(document.activeElement) ? document.activeElement.dataset.f : '';
+  const save = (name, route) => run(async () => {
+    for (const b of box.querySelectorAll('button')) b.disabled = true;
+    try { await api('sip_route', { name, route }); say('ذخیره شد'); } finally { await sip(); }
+    if (name && name === editing) routePick($('#sf-out'), sipData.endpoints.find((e) => e.name === name).route, name, true);
+  });
+  const row = (name, title, sub, ic, value) => {
+    const cur = value && value !== 'none' ? value.split(',') : [];
+    const chip = (key, text, on, route, extra) => { const b = el('button', { type: 'button', className: on ? 'on' : '', ariaPressed: String(!!on), on: save(name, route) }, ...extra, text); b.dataset.f = name + '|' + key; return b; };
+    const lines = eps.filter((e) => e.kind !== 'user' && e.name !== name && !(e.base && !e.registered && !cur.some((v) => v.split('.')[0] === e.name)))
+      .flatMap((e) => (e.kind === 'phone' ? ['', '.1', '.2'] : ['']).map((x) => {
+        const v = e.name + x, k = cur.indexOf(v), next = k < 0 ? [...cur, v] : cur.filter((y) => y !== v);
+        return chip(v, epName(e) + (x ? ' · سیم ' + num(x[1]) : e.kind === 'phone' ? ' · هر سیم' : ''), k >= 0, next.join(','),
+          [k >= 0 ? el('span', { className: 'n', textContent: num(k + 1) }) : icon(e.kind === 'phone' ? 'sim' : 'tower'), el('span', { className: 'dot' + (e.registered ? ' ok' : ''), title: e.registered ? 'وصل' : 'آفلاین' })]);
+      }));
+    const extra = name ? [chip('', 'پیش‌فرض', !value, '', []), chip('none', 'فقط داخلی', value === 'none', 'none', [])] : [];
+    return el('div', { className: 'row' }, tile(ic, name ? '' : 'ind'), el('div', { className: 'm' }, el('b', { textContent: title }), el('br'), el('small', { textContent: sub }), el('div', { className: 'ln' }, ...extra, ...lines)));
+  };
+  const about = (e) => e.route === 'none' ? 'فقط تماس داخلی' : (e.route ? '' : 'پیش‌فرض: ') + ((e.route || sipData.default_out).split(',').filter((v) => v.split('.')[0] !== e.name).map(lineName).join(' ← ') || 'خطی ندارد');
+  box.replaceChildren(row('', 'پیش‌فرض', 'برای هر کس که خط جدا ندارد', 'dash', sipData.default_out),
+    ...eps.filter((e) => e.kind === 'user' || e.kind === 'phone' && !e.base).map((e) => row(e.name, epName(e), about(e), e.kind === 'phone' ? 'sim' : 'phone', e.route)));
+  if (focus) for (const b of box.querySelectorAll('button')) if (b.dataset.f === focus) b.focus();
+}
 async function sip() {
   const r = sipData = await api('sip');
   $('#sip-off').hidden = !!r.configured; $('#sip-on').hidden = !r.configured;
@@ -384,7 +418,8 @@ async function sip() {
   const first = r.default_out.split(',')[0], dl = r.endpoints.find((e) => e.name === first.split('.')[0]);
   $('#gw-name').textContent = dl ? lineName(first) : 'انتخاب نشده';
   $('#gw-sub').textContent = !dl ? '' : dl.registered ? 'وصل است' : 'آفلاین است؛ اگر خط بعدی نباشد تماس بیرونی برقرار نمی‌شود';
-  if (!$('#f-def').contains(document.activeElement)) { routePick($('#def-out'), r.default_out); targetPick($('#def-in'), r.default_in); }
+  if (!$('#f-def').contains(document.activeElement)) { targetPick($('#def-in'), r.default_in); }
+  linesDraw();
   $('#sip-count').textContent = `${num(r.endpoints.length - phones.length - trunks.length)} کاربر، ${num(phones.length)} گوشی، ${num(trunks.length)} ارائه‌دهنده`;
   const route = (e) => e.route === 'none' ? 'فقط تماس داخلی' : 'خروجی: ' + (e.route ? e.route.split(',').map(lineName).join(' ← ') : 'پیش‌فرض');
   const about = (e) => e.kind === 'trunk' ? 'ارائه‌دهنده SIP · ' + e.trunk.host : e.kind === 'phone' ? 'گوشی سیم‌کارت' : route(e);
@@ -429,7 +464,7 @@ $('#sip-new').addEventListener('click', () => { sipForm(null); $('#sf-label').fo
 $('#sf-cancel').addEventListener('click', () => sipForm(null));
 $('#sf-kind').addEventListener('change', kindUi);
 $('#tr-transport').addEventListener('change', () => { const p = $('#tr-port'), tls = $('#tr-transport').value === 'tls'; p.placeholder = tls ? '5061' : '5060'; if (p.value === (tls ? '5060' : '5061')) p.value = ''; });
-$('#f-def').addEventListener('submit', run(async () => { await api('sip_default', { out: routeOf($('#def-out')), in: targetOf($('#def-in')) }); say('مسیرهای پیش‌فرض ذخیره شد'); document.activeElement.blur(); await sip(); }));
+$('#f-def').addEventListener('submit', run(async () => { await api('sip_default', { out: sipData.default_out, in: targetOf($('#def-in')) }); say('ذخیره شد'); document.activeElement.blur(); await sip(); }));
 $('#f-sip').addEventListener('submit', run(async () => {
   const b = $('#sf-save'), kind = $('#sf-kind').value; b.disabled = true;
   try {
@@ -549,13 +584,39 @@ $('#f-rules').addEventListener('submit', run(async () => {
 }));
 $('#f-greet').addEventListener('submit', run(async () => { if (recorder) throw new Error('اول ضبط را تمام کنید'); if (!$('#vg-audio').audio) throw new Error('اول صدا را ضبط یا انتخاب کنید'); await api('vm_greeting', { audio: $('#vg-audio').audio }); say('صدا ذخیره شد'); await voice(true); }));
 $('#vg-del').addEventListener('click', run(async () => { if (confirm('صدای پیام‌گیر حذف شود؟')) { await api('vm_greeting', { audio: '' }); await voice(true); } }));
+const exitName = (x, k) => (k === 'ir' ? 'سرور دوم' : 'مستقیم') + ` (${x[k]})`;
+async function routes() {
+  const r = await api('routes');
+  $('#rt-off').hidden = r.configured; $('#rt-on').hidden = !r.configured;
+  if (!r.configured) return false;
+  const opts = () => ['ir', 'direct'].map((k) => new Option(exitName(r.exits, k), k));
+  if (!$('#rt-exit').options.length) $('#rt-exit').replaceChildren(...opts());
+  const line = (t, s, ...x) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', {}, t), el('small', {}, s)), ...x);
+  $('#rt-state').replaceChildren(line('تونل به سرور دوم', r.exits.ir, tag(r.up ? 'وصل' : 'قطع', r.up ? 'ok' : 'bad')));
+  const rows = r.routes.map((t) => {
+    const s = el('select', { ariaLabel: 'خروج از' }); s.append(...opts()); s.value = t.exit;
+    s.addEventListener('change', run(async () => { s.disabled = true; try { await api('route_save', { dest: t.dest, exit: s.value }); } finally { await settle(); } }));
+    const [l, c] = t.error ? [t.error, 'bad'] : !t.applied ? ['در حال اعمال', ''] : t.exit === 'ir' && !r.up ? ['تونل قطع است', 'bad'] : ['فعال', 'ok'];
+    const ips = t.ips.map((i) => i.replace('/32', '')).join('، ');
+    return line(el('bdi', { textContent: t.dest }), [t.label, ips !== t.dest && ips].filter(Boolean).join(' · '), tag(l, c), s, el('button', { className: 'btn d', textContent: 'حذف', on: run(async () => {
+      if (confirm(`مسیر «${t.dest}» حذف شود؟ بعد از آن مستقیم می‌رود.`)) { await api('route_remove', { dest: t.dest }); await settle(); } }) }));
+  });
+  $('#rt-list').replaceChildren(...rows, line('بقیه اینترنت', 'هر مقصدی که در جدول نیست', tag(exitName(r.exits, 'direct'))));
+  return r.routes.some((t) => !t.applied);
+}
+async function settle() { for (let i = 0; i < 10 && tab === 'routes' && await routes(); i++) await new Promise((r) => setTimeout(r, 1000)); }
+$('#f-route').addEventListener('submit', run(async () => {
+  const b = $('#f-route .btn'); b.disabled = true;
+  try { await api('route_save', { dest: $('#rt-dest').value, label: $('#rt-label').value, exit: $('#rt-exit').value, create: true }); } finally { b.disabled = false; }
+  $('#rt-dest').value = $('#rt-label').value = ''; say('مسیر اضافه شد'); await settle();
+}));
 async function load() {
   await overview();
   show(true);
   $('#title').textContent = TITLES[tab];
   for (const m of document.querySelectorAll('.wrap > main')) m.hidden = m.id !== 't-' + tab;
   for (const b of document.querySelectorAll('#tabs button')) { b.classList.toggle('on', b.dataset.t === tab); b.setAttribute('aria-current', b.dataset.t === tab); }
-  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, voice: () => voice(true), api: async () => { await apiPage(true); await apiRecent(); }, keys, sec: async () => {} }[tab])();
+  await ({ home: async () => {}, msgs: async () => { await messages(); if (!$('#compose').hidden) await jobs(); }, sip: async () => { await sip(); if (sipData.configured && !$('#sf-title').textContent) sipForm(null); }, voice: () => voice(true), api: async () => { await apiPage(true); await apiRecent(); }, routes, keys, sec: async () => {} }[tab])();
 }
 $('#tabs').addEventListener('click', run(async (e) => { const x = e.target.closest('[data-t]'), t = x && x.dataset.t; if (t) { unmade(); closeMenu(); editing = ''; $('#sf-title').textContent = ''; tab = t; $('#newkey').hidden = true; $('#k-val').textContent = ''; await load(); } }));
 $('#refresh').addEventListener('click', run(load));

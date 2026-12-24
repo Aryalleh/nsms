@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (c) 2026 Aryalleh (https://github.com/Aryalleh)
+# Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
+[Unit]
+Description=Apply the routing table when it is changed in the nsms panel
+
+[Path]
+PathChanged=/var/lib/private/nsms-inbox/routes.json
+
+[Install]
+WantedBy=paths.target

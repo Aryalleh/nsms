@@ -1,0 +1,111 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (c) 2026 Aryalleh (https://github.com/Aryalleh)
+# Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
+"""
+Runs as root on eu-1: when the tunnel starts, every minute, and when the routing table in the panel changes.
+
+1. Keeps the wg-ir tunnel up. The network on the way drops a UDP connection that begins with a WireGuard handshake. So when
+   there is no fresh handshake, take a new local port, send a few random packets from it, and only then let WireGuard use it.
+2. Applies the table of the panel: routes in table 178. A connection that somebody else opened to this server is marked and
+   always answered directly, so a wrong entry cannot lock anyone out.
+3. Writes the result to /run/nsms-routes.json for the panel.
+"""
+import json, os, random, socket, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, "/opt/nsms-inbox")
+sys.dont_write_bytecode = True
+import nsms_routes as R
+
+IF, PEER, LOCAL, TABLE, MARK = "wg-ir", ("188.121.115.11", 51820), "10.77.0.2", "178", "0x1000000/0x1000000"
+LIST = "/var/lib/private/nsms-inbox/routes.json"
+
+
+def run(*a, check=True): return subprocess.run(a, check=check, capture_output=True, text=True)
+def wg(*a): return run("wg", *a).stdout.split()
+def age(): return time.time() - int(wg("show", IF, "latest-handshakes")[1])
+
+
+def reconnect():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    while True:
+        port = random.randint(20000, 32000)
+        try:
+            s.bind(("", port)); break
+        except OSError: pass
+    for _ in range(3):
+        s.sendto(os.urandom(random.randint(60, 140)), PEER); time.sleep(.15)
+    s.close()
+    key = wg("show", IF, "peers")[0]
+    wg("set", IF, "listen-port", str(port), "peer", key, "persistent-keepalive", "0")
+    wg("set", IF, "peer", key, "persistent-keepalive", "25")
+    print("no fresh handshake: reconnecting from port", port)
+    time.sleep(1.5)
+
+
+def lookup(dest, own):
+    """-> (networks, error)"""
+    try:
+        if dest[-1].isdigit():
+            return [str(R.network(dest, own))], ""
+        found = {x[4][0] for x in socket.getaddrinfo(dest, None, socket.AF_INET, socket.SOCK_STREAM)}
+        return sorted(str(R.network(a, own)) for a in found), ""
+    except OSError:
+        return [], "نام پیدا نشد"
+    except ValueError as e:
+        return [], str(e)
+
+
+def rules(dev):
+    have = {(r["priority"], r.get("table")) for r in json.loads(run("ip", "-j", "-4", "rule").stdout)}
+    if (5099, "main") not in have:
+        run("ip", "rule", "add", "fwmark", MARK, "lookup", "main", "priority", "5099")
+    if (5101, TABLE) not in have:
+        run("ip", "rule", "add", "lookup", TABLE, "priority", "5101")
+    for r in (("PREROUTING", "-i", dev, "-m", "conntrack", "--ctstate", "NEW", "-j", "CONNMARK", "--set-xmark", MARK),
+              ("OUTPUT", "-m", "connmark", "--mark", MARK, "-j", "MARK", "--set-xmark", MARK)):
+        if run("iptables", "-w", "-t", "mangle", "-C", *r, check=False).returncode:
+            run("iptables", "-w", "-t", "mangle", "-A", *r)
+
+
+def apply(want):
+    have = {}
+    r = run("ip", "-j", "-4", "route", "show", "table", TABLE, check=False)      # fails while the table is still empty
+    for r in json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else []:
+        have[r["dst"] if "/" in r["dst"] else r["dst"] + "/32"] = "direct" if r.get("type") == "throw" else "ir"
+    for n in have:
+        if have[n] != want.get(n):
+            run("ip", "route", "del", *(("throw",) if have[n] == "direct" else ()), n, "table", TABLE); print("del", n, have[n])
+    for n, out in want.items():
+        if have.get(n) != out:
+            run("ip", "route", "add", *(("throw", n) if out == "direct" else (n, "dev", IF, "src", LOCAL)), "table", TABLE); print("add", n, out)
+
+
+def main():
+    if age() > 200:
+        reconnect()
+    main_route = json.loads(run("ip", "-j", "-4", "route", "get", PEER[0]).stdout)[0]
+    exits = {"ir": PEER[0], "direct": main_route["prefsrc"]}
+    try:
+        with os.fdopen(os.open(LIST, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
+            rows = [r for r in json.load(f) if r["exit"] in R.EXITS][:R.MAX_ROUTES]
+    except FileNotFoundError:
+        rows = []
+    old = (R.Routes(None).status() or {}).get("routes", {})
+    with ThreadPoolExecutor(16) as pool:
+        found = list(pool.map(lambda r: lookup(r["dest"], exits.values()), rows))
+    want, done = {}, {}
+    for r, (nets, error) in sorted(zip(rows, found), key=lambda x: x[0]["dest"][-1].isdigit()):    # an IP wins over a name
+        if not nets and error == "نام پیدا نشد":
+            nets = [str(R.network(n, exits.values())) for n in old.get(r["dest"], {}).get("ips", [])]     # DNS is down: keep the last answer
+        want.update((n, r["exit"]) for n in nets)
+        done[r["dest"]] = {"exit": r["exit"], "ips": nets, "error": "" if nets else error}
+    rules(main_route["dev"])
+    apply(want)
+    with open(R.STATUS + ".new", "w", encoding="utf-8") as f:
+        json.dump({"ts": time.time(), "up": age() < 200, "exits": exits, "routes": done}, f)
+    os.chmod(R.STATUS + ".new", 0o644)
+    os.replace(R.STATUS + ".new", R.STATUS)
+
+
+main()

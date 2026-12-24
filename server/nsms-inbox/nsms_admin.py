@@ -18,7 +18,7 @@ import time
 
 from nsms_sip import SipError
 
-VERSION = "4.17.1"
+VERSION = "4.19"
 SESSION = 12 * 3600
 MAX_FAILS, FAIL_WINDOW = 5, 900         # wrong passwords per address
 MAX_FAILS_ALL = 60                      # and in total, in the same window
@@ -31,11 +31,12 @@ log = logging.getLogger("nsms-inbox")
 
 
 class Admin:
-    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None, voice=None):
+    def __init__(self, password, gateway, panel, line, pw_file=None, sip=None, voice=None, routes=None):
         self.password, self.gw, self.panel, self.line = password.encode(), gateway, panel, line
         self.pw_file = pw_file   # فایل قابل‌نوشتن در پوشهٔ وضعیت سرویس؛ هنگام تغییر رمز بازنویسی می‌شود
         self.sip = sip           # مدیریت دروازه SIP از راه AMI (nsms_sip.Sip) یا None اگر پیکربندی نشده
         self.voice = voice       # nsms_voice.Voice یا None
+        self.routes = routes     # nsms_routes.Routes یا None
         self.started = time.time()
         self.lock = threading.Lock()
         self.sessions = {}      # sha256(token) -> expiry
@@ -291,6 +292,13 @@ class Admin:
         self._sip(lambda s: s.set_default, b.get("out"), b.get("in"))
         return {"ok": True}
 
+    def op_sip_route(self, b):
+        if b.get("name"):
+            self._sip(lambda s: s.set_route, b["name"], str(b.get("route") or ""))
+        else:
+            self._sip(lambda s: s.set_default, b.get("route"))
+        return {"ok": True}
+
     def op_sip_remove(self, b):
         self._sip(lambda s: s.remove, b.get("name"))
         return {"ok": True}
@@ -335,6 +343,21 @@ class Admin:
 
     def op_vm_remove(self, b):
         self._voice("voicemail_remove", b.get("id"))
+        return {"ok": True}
+
+    # ------------------------------------------------------------ routing table
+
+    def op_routes(self, b):
+        return self.routes.table() if self.routes else {"configured": False}
+
+    def op_route_save(self, b):
+        self.routes.save(b)
+        log.info("route saved: %r -> %r", str(b.get("dest"))[:80], b.get("exit"))
+        return {"ok": True}
+
+    def op_route_remove(self, b):
+        self.routes.remove(b.get("dest"))
+        log.info("route removed: %r", str(b.get("dest"))[:80])
         return {"ok": True}
 
     # ------------------------------------------------------------ the Navatel API line

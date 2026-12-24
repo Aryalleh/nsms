@@ -62,7 +62,7 @@ Open `https://eu-1.mfadem.ir/nsms/admin`, tab «دروازه SIP».
 
 **Choose the routes**
 
-- «مسیرهای پیش‌فرض» sets the default outbound lines, in order, and who rings for incoming calls.
+- «تماس ورودی پیش‌فرض» sets who rings for incoming calls. The default outbound lines are the first row of «هر نفر با کدام خط زنگ می‌زند».
 - Editing a user can give that user their own lines, or no outside calls at all.
 - Editing a phone can set who rings for the whole phone, SIM 1 or SIM 2. Editing a provider sets who rings for it.
 - Until someone is chosen, **every VoIP user rings**.
@@ -87,6 +87,9 @@ hours. A line set to nobody ignores these rules.
 
 **Voicemail** is played and deleted on the same page. Messages are kept 30 days, at most 200, up to 2 minutes each. There is no
 notification in the app yet.
+
+**Choose who may use which line** (4.19): «دروازه SIP», «هر نفر با کدام خط زنگ می‌زند». Tap a line to switch it on or off; the number
+is the order, and a line switched on goes to the end. «پیش‌فرض» follows the default row, «فقط داخلی» allows no calls out.
 
 **Choose the line in the app** (4.17): the dialer shows «خودکار» and every line this user may use. To offer a provider, add
 it to the user's own routes, or to the default routes if the user has none.
@@ -186,6 +189,18 @@ firewall must also allow the public ports.
    `nsms-inbox-voice.conf` to `/etc/systemd/system/nsms-inbox.service.d/voice.conf`.
 5. Set in `/etc/nsms-inbox.env`: `AMI_HOST`, `AMI_PORT`, `AMI_USER`, `AMI_PASS`, `SIP_TS_HOST`, `SIP_PUB_HOST`, `SIP_PORT`, `SIP_PORT_TLS`, `SIP_RTP`.
    Without `AMI_PASS` the SIP part stays off.
+
+### Second address (routing table)
+
+eu-1 can reach chosen destinations with the address 188.121.115.11. Panel: «مسیر اینترنت».
+
+- The exit is a WireGuard tunnel with NAT: `wg-quick@wg-ir` on eu-1 (10.77.0.2), `wg-quick@wg-eu` on 188.121.115.11 (10.77.0.1). Everything that is not in the table goes out directly.
+- The panel only writes `routes.json` in its own state folder. `/usr/local/sbin/wg-ir-check` (root; started by `wg-ir-check.path` on a change and by `wg-ir-check.timer` every minute) checks the list again, fills routing table 178 and reports in `/run/nsms-routes.json`.
+- The smallest range wins. «مستقیم» is for an exception inside a range that uses the tunnel. Names are looked up again every minute.
+- Connections opened from outside are marked and answered directly, also when the other side is in the table.
+- The network between the servers drops a UDP connection that begins with a WireGuard handshake; the script sends a few random packets first. So 188.121.115.11 must not have an `Endpoint` for eu-1.
+- Outgoing only. For a SIP provider, signalling goes through the tunnel, but Asterisk still announces 87.106.5.192 for the sound; test the sound both ways.
+- Tunnel off (`systemctl stop wg-quick@wg-ir`): the destinations go out directly again. Tunnel broken but on: they are unreachable until it reconnects, normally within a minute.
 
 ## 7. Updating the server
 

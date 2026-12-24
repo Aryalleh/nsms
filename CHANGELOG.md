@@ -2,6 +2,16 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.19 (2026-12-24, admin panel only)
+
+- SIP page: choose each person's outgoing lines by tapping them; the number on a line is its order, and every tap is saved at once
+
+## 4.18 (2026-12-24, server only)
+
+- Panel page "مسیر اینترنت": a routing table that says which IP, range or domain name is reached with the address of a second server and which directly
+- `tunnel/`: the root script that keeps the WireGuard tunnel up and applies the table; the panel itself gets no network rights
+- Connections that others open to the server are always answered directly, so a wrong entry locks nobody out
+
 ## 4.17.1 (2026-12-24, admin panel only)
 
 - The Navatel page can send an SMS directly and shows the line's last messages; before, sending was only behind "پیام جدید" on the messages page
