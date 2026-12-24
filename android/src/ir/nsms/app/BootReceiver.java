@@ -16,6 +16,7 @@ public class BootReceiver extends BroadcastReceiver {
             GatewayService.apply(ctx);
             SipService.apply(ctx);
             InboxPush.apply(ctx);
+            Updater.schedule(ctx);
         }
     }
 }

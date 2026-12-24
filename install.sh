@@ -5,11 +5,10 @@
 #
 # Installs or updates the nsms server (nsms-inbox: API-line inbox, phone gateway, admin panel) on a systemd Linux.
 #   curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo bash
-# While the repository is private, a GitHub token with read access is needed for both downloads; see README.
 #
 # Options (after "bash -s --"):  --domain sms.example.com   also set up HTTPS with Caddy (only if ports 80/443 are free)
 #                                --uninstall                stop and remove the service; config and data are kept
-# Environment: GITHUB_TOKEN, NSMS_REF (branch or tag), NSMS_SOURCE (local .tar.gz instead of GitHub),
+# Environment: GITHUB_TOKEN (only for a private fork), NSMS_REF (branch or tag), NSMS_SOURCE (local .tar.gz instead of GitHub),
 #              NAVATEL_USERNAME, NAVATEL_PASSWORD (asked for when missing and a terminal is available)
 # Running it again updates the program and keeps /etc/nsms-inbox.env and all data.
 set -euo pipefail

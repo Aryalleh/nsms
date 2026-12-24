@@ -71,6 +71,19 @@ final class SimBridge {
         try { SipService.prefs(c).edit().putString("bridgeReport", ask(c, "report")).apply(); SipService.notifyUi(); } catch (IOException ignored) { }
     }
 
+    /** نسخه تازه خود nsms را به کمک‌برنامه می‌دهد؛ خروجی ok یا متن خطا */
+    static String install(Context c, java.io.File f) throws IOException {
+        Socket s = open(c, "install " + f.length());
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        try {
+            s.setSoTimeout(120000);
+            byte[] b = new byte[65536];
+            for (int n; (n = in.read(b)) > 0; ) s.getOutputStream().write(b, 0, n);
+            s.getOutputStream().flush();
+            return line(s.getInputStream());
+        } finally { in.close(); s.close(); }
+    }
+
     static boolean alive(Context c) { try { state(c); return true; } catch (IOException e) { return false; } }
 
     private static Socket open(Context c, String cmd) throws IOException {

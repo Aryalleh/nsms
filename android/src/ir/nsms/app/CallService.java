@@ -145,6 +145,12 @@ public class CallService extends InCallService {
                 if ("answerRinging".equals(action)) r.answer(0); else r.reject(false, null);
                 return true;
             }
+            if (action.startsWith("rejectWith:")) {       // رد با پیامک؛ خود سیستم پیامک را می‌فرستد
+                Call r = s.ringing();
+                if (r == null || action.length() < 12 || action.length() > 300 || !(s instanceof PhoneService)) return false;
+                r.reject(true, action.substring(11));
+                return true;
+            }
             if ("swap".equals(action)) {
                 for (Call x : s.calls) if (x != c && x.getState() == Call.STATE_HOLDING) { x.unhold(); return true; }
                 return false;

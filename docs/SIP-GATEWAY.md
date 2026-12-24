@@ -44,7 +44,7 @@ There are three kinds of endpoint:
 
 ## 3. Using the panel
 
-Open `https://eu-1.mfadem.ir/nsms/admin`, tab «دروازه SIP».
+Open `https://gw.example.com/nsms/admin`, tab «دروازه SIP».
 
 **Add a VoIP user or SIM phone**
 
@@ -142,15 +142,15 @@ How the helper works:
 
 ## 6. Server (eu-1)
 
-Ubuntu 26.04, 1 CPU, 0.8 GB RAM, about 2 GB free disk. Expect only a few calls at once. Access: `ssh root@eu-1.mfadem.ir`.
+Ubuntu 26.04, 1 CPU, 0.8 GB RAM, about 2 GB free disk. Expect only a few calls at once.
 
 | Port | Reachable from | Use |
 |---|---|---|
 | 443/tcp | Internet | Caddy: panel, contact list, SMS API |
-| 5061/tcp | Internet | SIP over TLS, certificate for `eu-1.mfadem.ir` |
+| 5061/tcp | Internet | SIP over TLS, certificate for `gw.example.com` |
 | 10000–10100/udp | Internet | Call audio (RTP; SRTP for the nsms app) |
-| 5070/udp and 5070/tcp on 87.106.5.192 | Internet | UDP and TCP SIP providers |
-| 5060/udp on 100.91.61.81 | Tailscale only | SIP without TLS |
+| 5070/udp and 5070/tcp on <public IP> | Internet | UDP and TCP SIP providers |
+| 5060/udp on <Tailscale IP> | Tailscale only | SIP without TLS |
 | 5038/tcp, 8091/tcp | 127.0.0.1 only | AMI, nsms-inbox |
 | 4569/udp | Listening, unused | IAX2; should be turned off |
 
@@ -167,7 +167,6 @@ firewall must also allow the public ports.
 | `/etc/asterisk/nsms-sip.env` | Passwords of the base endpoints (root only) | By hand |
 | `/var/lib/nsms-voice/` | Menu greetings and voicemail, shared by Asterisk and the panel | **Panel only** |
 | `/etc/systemd/system/nsms-inbox.service.d/voice.conf` | Copy of `asterisk/nsms-inbox-voice.conf`; lets the panel write that folder | By hand |
-| `/root/nsms-backup-20261223-205315` | State just before 4.13 | |
 
 `install.sh` installs nsms-inbox only. It does **not** set up Asterisk; on a new server these parts are done by hand:
 
@@ -192,14 +191,14 @@ firewall must also allow the public ports.
 
 ### Second address (routing table)
 
-eu-1 can reach chosen destinations with the address 188.121.115.11. Panel: «مسیر اینترنت».
+eu-1 can reach chosen destinations with the address <second server>. Panel: «مسیر اینترنت».
 
-- The exit is a WireGuard tunnel with NAT: `wg-quick@wg-ir` on eu-1 (10.77.0.2), `wg-quick@wg-eu` on 188.121.115.11 (10.77.0.1). Everything that is not in the table goes out directly.
+- The exit is a WireGuard tunnel with NAT: `wg-quick@wg-ir` on eu-1 (10.77.0.2), `wg-quick@wg-eu` on <second server> (10.77.0.1). Everything that is not in the table goes out directly.
 - The panel only writes `routes.json` in its own state folder. `/usr/local/sbin/wg-ir-check` (root; started by `wg-ir-check.path` on a change and by `wg-ir-check.timer` every minute) checks the list again, fills routing table 178 and reports in `/run/nsms-routes.json`.
 - The smallest range wins. «مستقیم» is for an exception inside a range that uses the tunnel. Names are looked up again every minute.
 - Connections opened from outside are marked and answered directly, also when the other side is in the table.
-- The network between the servers drops a UDP connection that begins with a WireGuard handshake; the script sends a few random packets first. So 188.121.115.11 must not have an `Endpoint` for eu-1.
-- Outgoing only. For a SIP provider, signalling goes through the tunnel, but Asterisk still announces 87.106.5.192 for the sound; test the sound both ways.
+- The network between the servers drops a UDP connection that begins with a WireGuard handshake; the script sends a few random packets first. So <second server> must not have an `Endpoint` for eu-1.
+- Outgoing only. For a SIP provider, signalling goes through the tunnel, but Asterisk still announces <public IP> for the sound; test the sound both ways.
 - Tunnel off (`systemctl stop wg-quick@wg-ir`): the destinations go out directly again. Tunnel broken but on: they are unreachable until it reconnects, normally within a minute.
 
 ### Personal Navatel numbers (navatel-gw)
@@ -292,7 +291,7 @@ The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by 
 | Connected, but silent on a softphone | 10000–10100/udp blocked |
 | Keys do nothing in a menu | On a SIM call: is the helper running? For a provider added before 4.17, open it in the panel and save it again |
 | Provider not registered | `pjsip show registrations`; username, port, UDP, TCP or TLS |
-| Provider registered, but every call out ends at once | Look at its answer: `asterisk -rx "pjsip set history on"`, call, `pjsip show history`. Navatel (`voice.navaphone.com`): `480` with cause 63 = the call came from a foreign address, route it through 188.121.115.11; `403` or `404` = number not in the form 98... |
+| Provider registered, but every call out ends at once | Look at its answer: `asterisk -rx "pjsip set history on"`, call, `pjsip show history`. Navatel (`voice.navaphone.com`): `480` with cause 63 = the call came from a foreign address, route it through <second server>; `403` or `404` = number not in the form 98... |
 
 Useful on the server:
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Aryalleh (https://github.com/Aryalleh)
 // Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
-/* پیام‌ها — اپ پیامک شخصی: سیم‌کارت ۱، سیم‌کارت ۲ و خط API نواتل */
+/* nsms — دروازه GSM: پیامک و تماس سیم‌کارت‌ها، خط‌های SIP و خط API */
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -51,7 +51,7 @@ const state = (() => {
   // پیش‌فرض‌های نسخه شخصی (assets/config.js که build.sh از روی NSMS_SVC_KEY و ... می‌سازد؛ در مخزن نیست)
   const D = window.NSMS_DEFAULTS || {};
   s.settings = Object.assign({ defaultLine: '',
-    svcUrl: D.svcUrl || 'https://eu-1.mfadem.ir/nsms', svcKey: D.svcKey || '', bg: true }, s.settings);
+    svcUrl: D.svcUrl || '', svcKey: D.svcKey || '', bg: true }, s.settings);
   // نصب روی نسخه قبلی: فیلدهای خالی را از پیش‌فرض‌های ساخت پر کن؛ و اگر کلید ساخت عوض شده، کلید ساخت قبلی را جایگزین کن
   for (const k of ['svcUrl', 'svcKey']) if (D[k] && !s.settings[k]) s.settings[k] = D[k];
   if (D.svcKey && s.settings.svcKey === s.builtKey) s.settings.svcKey = D.svcKey;
@@ -298,9 +298,10 @@ window.__nsms = {
   back() { return goBack() ? 'true' : 'false'; },
   smsChanged() { loadSms(); },
   callChanged() { callChanged(); },
+  calls() { closeOverlays(); go('calls'); },
   dial(n) { closeOverlays(); go('dial'); dialBuf = n; renderDial(); },
   inboxNew() { fetchInbox(false); },
-  resumed() { refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'devices') loadLinkInfo(); },
+  resumed() { phoneResumed(); refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'devices') loadLinkInfo(); },
   open(key) {
     closeOverlays();
     fetchInbox(false);
@@ -335,6 +336,7 @@ async function refreshLines(info) {
   if (perm.contacts) loadContacts(false, true);
   await loadSms();
   rerender();
+  if (topScreen() === 'calls') renderCalls();
 }
 
 let loadingSms = false, loadAgain = false;
@@ -771,7 +773,9 @@ setInterval(() => { if (!document.hidden) fetchInbox(false); }, INBOX_EVERY);
 
 // ---------------------------------------------------------------- voice calls (remote host)
 let call = null;
-const isDialable = (n) => /^[0-9*#+]{2,20}$/.test(String(n || ''));
+// کد اپراتور (*140# یا **21*…#) از شماره بلندتر است
+const isCode = (n) => /^[*#][0-9*#+]{1,60}$/.test(String(n || ''));
+const isDialable = (n) => /^[0-9*#+]{2,20}$/.test(String(n || '')) || isCode(n);
 function lineCanCall(l) {
   return !!(l && l !== 'api' && (isGw(l)
     ? (gwOf(l).device && (!gwOf(l).device.caps || gwOf(l).device.caps.call !== false))
@@ -786,8 +790,9 @@ function callableLine(key) {
 const canCall = (key) => !!(native && native.placeCall && canReply(key) && callableLine(key));
 
 // وقتی بیش از یک خط می‌تواند تماس بگیرد، اول می‌پرسد با کدام سیم/گوشی
-function askCallLine(number) {
+function askCallLine(number, ask) {
   const lines = callLines();
+  if (!ask && lines.includes(state.settings.callLine)) { startCall(number, state.settings.callLine); return; }
   if (!lines.length) { snack('خطی برای تماس در دسترس نیست'); return; }
   if (lines.length === 1) { startCall(number, lines[0]); return; }
   sheet({ title: 'تماس با کدام خط؟', actions: lines.map((l) => ({
@@ -818,6 +823,7 @@ async function startCall(number, line) {
     } catch (e) { snack('تماس برقرار نشد'); }
     pollCall();
   } else {
+    if (isCode(number)) { runCode(number, simOf(line).subId); return; }
     const r = await callNative('placeCall', simOf(line).subId, number);
     if (r.code < 0) { snack(r.code === -2 ? 'اجازه تماس داده نشده' : 'تماس برقرار نشد'); return; }
     if (perm.phoneApp) return;      // صفحه تماس جداگانه باز می‌شود
@@ -972,7 +978,8 @@ window.__nsms.sip = (info) => {
   pill.textContent = { off: 'خاموش', on: 'وصل', bad: 'خطا', wait: 'در حال اتصال' }[cls];
 };
 async function loadSip() { if (native && native.sipInfo) window.__nsms.sip(await callNative('sipInfo')); }
-const SIP_DEF = [['100.91.61.81', 5060], ['eu-1.mfadem.ir', 5061]];
+// پیش‌فرض TLS: همان سرور nsms
+const sipDef = (tls) => (tls ? [((state.settings.svcUrl || '').match(/^https?:\/\/([^/:]+)/) || ['', ''])[1], 5061] : ['', 5060]);
 let sipTls = true;
 function renderSipTr() {
   $$('#sip-tr [data-tls]').forEach((b) => b.classList.toggle('is-on', (b.dataset.tls === '1') === sipTls));
@@ -983,8 +990,8 @@ async function openSipSettings() {
   await loadSip();
   $('#sip-on').checked = !!sip.enabled;
   sipTls = sip.host ? !!sip.tls : true;
-  $('#sip-host').value = sip.host || SIP_DEF[sipTls ? 1 : 0][0];
-  $('#sip-port').value = sip.host && sip.port ? sip.port : SIP_DEF[sipTls ? 1 : 0][1];
+  $('#sip-host').value = sip.host || sipDef(sipTls)[0];
+  $('#sip-port').value = sip.host && sip.port ? sip.port : sipDef(sipTls)[1];
   renderSipTr();
   $('#sip-user').value = sip.user || '';
   $('#sip-pass').value = '';
@@ -1002,8 +1009,8 @@ async function saveSip() {
 $('#sip-save').addEventListener('click', saveSip);
 $('#sip-tr').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tls]'); if (!b) return;
-  const was = SIP_DEF[sipTls ? 1 : 0]; sipTls = b.dataset.tls === '1';
-  const now = SIP_DEF[sipTls ? 1 : 0], h = $('#sip-host'), p = $('#sip-port');
+  const was = sipDef(sipTls); sipTls = b.dataset.tls === '1';
+  const now = sipDef(sipTls), h = $('#sip-host'), p = $('#sip-port');
   // نشانی دلخواه کاربر دست نمی‌خورد
   if (!h.value.trim() || h.value.trim() === was[0]) h.value = now[0];
   if (!p.value || Number(toEnDigits(p.value)) === was[1]) p.value = now[1];
@@ -1043,6 +1050,7 @@ function dialMatch() {
 }
 function renderDial() {
   $('#dial-num').textContent = dialBuf ? fmtPhone(dialBuf) : '';
+  $('#dial-num').classList.toggle('is-long', dialBuf.length > 15);
   const m = dialBuf && dialMatch();
   $('#dial-who').textContent = sipName(dialBuf) || (m ? `${state.names[m]} · ${fmtPhone(m)}` : '');
   $('#dial-who').dataset.k = m || '';
@@ -1050,7 +1058,7 @@ function renderDial() {
 }
 function renderDialLines() {
   const lines = callLines();
-  if (!lines.includes(dialLine)) dialLine = lines.includes(state.settings.defaultLine) ? state.settings.defaultLine : lines[0] || '';
+  if (!lines.includes(dialLine)) dialLine = lines.includes(state.settings.callLine) ? state.settings.callLine : lines.includes(state.settings.defaultLine) ? state.settings.defaultLine : lines[0] || '';
   $('#dial-lines').innerHTML = lines.map((l) => `<button type="button" role="radio" aria-checked="${l === dialLine}" class="dl dl--${lineCls(l)} ${l === dialLine ? 'is-on' : ''}" data-l="${l}"><b>${lineName(l)}</b><small>${esc(lineDesc(l))}</small></button>`).join('');
   $('#dial-noline').hidden = lines.length > 0;
   $('#dial-pad-wrap').hidden = lines.length === 0;
@@ -1117,7 +1125,8 @@ function renderCall() {
       <div><button class="cbtn ${pad ? 'on' : ''}" data-pad type="button" aria-label="صفحه‌کلید" aria-pressed="${pad}" ${s.state === 'active' ? '' : 'disabled'}>${ICON.keypad}</button>کلیدها</div>
       <div><button class="cbtn ${spk ? 'on' : ''}" data-r="${spk ? 'earpiece' : 'speaker'}" type="button" aria-label="بلندگو">${ICON.speaker}</button>بلندگو</div>
       ${s.canXfer && !x && sipDir.some((d) => !d.me) ? `<div><button class="cbtn" data-xfer type="button" aria-label="انتقال">${ICON.transfer}</button>انتقال</div>` : ''}</div>`}
-    <div class="call__end"><div>${hang}${s.incoming ? 'رد' : 'پایان'}</div>${s.incoming ? `<div><button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>پاسخ</div>` : ''}</div>`;
+    <div class="call__end"><div>${hang}${s.incoming ? 'رد' : 'پایان'}</div>${s.incoming ? `<div><button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>پاسخ</div>` : ''}</div>
+    ${s.incoming && CALL_PAGE && num ? '<button class="call__msg" type="button" data-quick>رد با پیام</button>' : ''}`;
 }
 $('#call-bar').addEventListener('click', (e) => {
   const r = e.target.closest('[data-r]'), a = e.target.closest('[data-a]');
@@ -1125,6 +1134,7 @@ $('#call-bar').addEventListener('click', (e) => {
   const k = e.target.closest('[data-k]');
   if (k) sendKey(k.dataset.k);
   else if (e.target.closest('[data-xfer]')) askTransfer();
+  else if (e.target.closest('[data-quick]')) askQuick();
   else if (e.target.closest('[data-pad]')) { if (call) { call.pad = !call.pad; renderCall(); } }
   else if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
   else if (m && CALL_PAGE) native.hideCall();
@@ -1146,7 +1156,7 @@ if (!native) matchMedia('(prefers-color-scheme: dark)').addEventListener('change
 const stack = [{ name: 'list' }];
 let current = null;
 
-const TABS = ['list', 'dial', 'devices', 'settings'];
+const TABS = ['list', 'calls', 'dial', 'people', 'settings'];
 function show(route, dir) {
   $('#nav').hidden = !TABS.includes(route.name);
   $$('#nav [data-tab]').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === route.name));
@@ -1173,6 +1183,11 @@ function show(route, dir) {
   if (route.name === 'dial') openDial();
   if (['settings', 'api', 'devices'].includes(route.name)) openSettings();
   if (route.name === 'sip') openSipSettings();
+  if (route.name === 'calls') openCalls();
+  if (route.name === 'people') openPeople();
+  if (route.name === 'person') openPerson(route.key);
+  if (route.name === 'callset') openCallSettings();
+  if (route.name === 'settings') openUpdate();
 }
 function go(name, extra) {
   closeOverlays();
@@ -1841,7 +1856,8 @@ window.addEventListener('pagehide', stopScanner);
 
 $('#dial-pad').addEventListener('click', (e) => {
   const b = e.target.closest('[data-d]'); if (!b) return;
-  if (dialBuf.length < 20) dialBuf += b.dataset.d;
+  if (dialBuf.length < (isCode(dialBuf) ? 40 : 20)) dialBuf += b.dataset.d;
+  if (native && native.keyTone && state.settings.keyTone !== false) native.keyTone(b.dataset.d);
   renderDial();
 });
 $('#dial-del').addEventListener('click', () => { dialBuf = dialBuf.slice(0, -1); renderDial(); });

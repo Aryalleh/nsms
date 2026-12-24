@@ -6,7 +6,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>پیام‌ها</title>
+<title>nsms</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -106,10 +106,10 @@
 </section>
 
 <!-- ===================== دستگاه‌ها ===================== -->
-<section class="screen tab" id="scr-devices" hidden>
-  <header class="appbar appbar--large"><div class="appbar__big"><h1 class="appbar__title">دستگاه‌ها و اتصال</h1>
+<section class="screen" id="scr-devices" hidden>
+  <header class="appbar appbar--sub"><button class="icon-btn" data-back aria-label="بازگشت"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button><div class="appbar__big"><h2 class="appbar__title appbar__title--sm">دستگاه‌ها و اتصال</h2>
     <p class="appbar__status">سیم این گوشی را از دستگاه‌های دیگرتان استفاده کنید</p></div></header>
-  <main class="scroll settings">
+  <main class="scroll settings settings--sub">
     <div class="card">
       <div class="pair" id="pair-mine" hidden>
         <div class="qr-wrap"><img id="link-qr" alt="کد QR اتصال" hidden><div class="qr-cap">این کد QR را با «اسکن QR» روی گوشی دیگر بخوانید</div></div>
@@ -174,6 +174,10 @@
       <div class="field-label">خط پیش‌فرض برای گفتگوی جدید</div>
       <div class="seg" id="default-line"></div>
     </div>
+    <h2 class="group">تماس</h2>
+    <div class="card card--rows">
+      <button class="row" type="button" data-go="callset"><span class="tile tile--green"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></span><div class="row__main"><div class="row__title">تنظیمات تماس</div><div class="row__sub">خط تماس، مسدودها، انتقال و انتظار تماس، پیام‌های آماده</div></div></button>
+    </div>
     <h2 class="group">اعلان‌ها</h2>
     <div class="card card--rows">
       <button class="row" type="button" id="open-app-settings"><span class="tile "><svg viewBox="0 0 24 24"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm7-6v-5c0-3.3-1.9-6-5-6.7V3.5a2 2 0 0 0-4 0v.8C6.9 5 5 7.700 5 11v5l-2 2v1h18v-1z"/></svg></span><div class="row__main"><div class="row__title">اعلان‌ها و اجازه‌ها</div><div class="row__sub">در تنظیمات اندروید باز می‌شود</div></div><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg></button>
@@ -185,7 +189,7 @@
       <p class="help"><b>مستقیم:</b> رمزنگاری‌شده و بدون سرور، وقتی هر دو گوشی روی یک وای‌فای یا هات‌اسپات باشند. <b>سرور:</b> از هر جا؛ متن پیامک‌ها تا ۷ روز روی سرور شما می‌ماند. <b>خودکار:</b> اول مستقیم، بعد سرور.</p>
       <label class="field">
         <span>آدرس سرویس</span>
-        <input id="set-svc-url" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://eu-1.mfadem.ir/nsms">
+        <input id="set-svc-url" type="url" dir="ltr" autocomplete="off" spellcheck="false" placeholder="https://your-host/nsms">
       </label>
       <label class="field">
         <span>کلید سرویس (APP_KEY)</span>
@@ -198,6 +202,7 @@
       </label>
     </div>
     <div class="card card--rows">
+      <button class="row" type="button" data-go="devices"><span class="tile "><svg viewBox="0 0 24 24"><path d="M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h14V5zm7 13.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg></span><div class="row__main"><div class="row__title">دستگاه‌ها و اتصال</div><div class="row__sub">سیم این گوشی روی دستگاه‌های دیگر، اسکن QR</div></div></button>
       <button class="row" type="button" data-go="sip"><span class="tile tile--green"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></span><div class="row__main"><div class="row__title">خط SIP</div><div class="row__sub"><span class="sip-status"></span></div></div><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg></button>
       <button class="row" type="button" data-go="api"><span class="tile tile--indigo"><svg viewBox="0 0 24 24"><path d="M4 3h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm0 10h16a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1zm3-7v2h2V6zm0 10v2h2v-2z"/></svg></span><div class="row__main"><div class="row__title">خط API نواتل</div><div class="row__sub">ارسال و دریافت از راه سرور</div></div><svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6 1.4-1.4L11.3 12l4.6-4.6z"/></svg></button>
     </div>
@@ -205,7 +210,10 @@
     <div class="card card--rows">
       <button class="row row--danger" id="clear-all" type="button"><span class="tile tile--red"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg></span><div class="row__main"><div class="row__title">حذف همه گفتگوها</div><div class="row__sub">فقط از روی همین گوشی پاک می‌شود</div></div></button>
     </div>
-    <p class="version">پیام‌ها (nsms) · نسخه ۴٫۱۷</p>
+    <h2 class="group">برنامه</h2>
+    <div class="card card--rows"><button class="row" type="button" id="upd"><div class="row__main"><div class="row__title">به‌روزرسانی</div><div class="row__sub" id="upd-sub"></div></div></button></div>
+    <div class="card"><label class="switch-row"><span><b>به‌روزرسانی خودکار</b><small>نسخه تازه از سرور شما، وقتی تماسی نیست و برنامه باز نیست. نصب بی‌پرسش فقط وقتی است که کمک‌برنامه صدا روشن باشد.</small></span><input type="checkbox" class="switch" id="upd-auto"></label></div>
+    <p class="version">پیام‌ها (nsms) · <span id="app-version">۴٫۲۶</span></p>
   </main>
 </section>
 
@@ -258,7 +266,7 @@
       <div class="seg" id="sip-tr"><button class="chip" data-tls="1" type="button">اینترنت (TLS)</button><button class="chip" data-tls="0" type="button">تیل‌اسکیل (UDP)</button></div>
       <p class="help" id="sip-tr-help"></p>
       <label class="field"><span>سرور</span>
-        <input id="sip-host" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="100.91.61.81"></label>
+        <input id="sip-host" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="sip.example.com"></label>
       <label class="field"><span>نام کاربری</span>
         <input id="sip-user" type="text" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gateway"></label>
       <label class="field"><span>رمز</span>
@@ -275,6 +283,39 @@
     </div>
     <button class="btn btn--filled btn--wide" id="sip-save" type="button">ذخیره و اتصال</button>
   </main>
+</section>
+
+<!-- ===================== گزارش تماس ===================== -->
+<section class="screen tab" id="scr-calls" hidden>
+  <header class="appbar appbar--large"><div class="appbar__big"><h1 class="appbar__title">تماس‌ها</h1></div>
+    <button class="icon-btn" id="calls-more" type="button" aria-label="حذف گزارش تماس"><svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg></button>
+    <button class="icon-btn" data-go="callset" type="button" aria-label="تنظیمات تماس"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.600a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button></header>
+  <div class="search"><svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg><input id="calls-q" type="search" placeholder="جستجوی نام یا شماره" autocomplete="off"></div>
+  <div class="chips" id="calls-filter"></div>
+  <main class="scroll"><button class="banner" id="calls-perm" type="button" hidden><span class="banner__icon">!</span><span><b>گزارش تماس سیم‌کارت</b><br><small>برای دیدن تماس‌های سیم‌کارت لمس کنید و اجازه بدهید</small></span></button>
+    <ul class="threads" id="calls-list"></ul></main>
+</section>
+
+<!-- ===================== مخاطبین ===================== -->
+<section class="screen tab" id="scr-people" hidden>
+  <header class="appbar appbar--large"><div class="appbar__big"><h1 class="appbar__title">مخاطبین</h1><p class="appbar__status" id="people-count"></p></div>
+    <button class="icon-btn" id="people-add" type="button" aria-label="مخاطب جدید"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button></header>
+  <div class="search"><svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg><input id="people-q" type="search" placeholder="جستجوی نام یا شماره" autocomplete="off"></div>
+  <main class="scroll" id="people-scroll"><button class="banner" id="people-perm" type="button" hidden><span class="banner__icon">!</span><span><b>مخاطبین گوشی</b><br><small>برای دیدن مخاطبین لمس کنید و اجازه بدهید</small></span></button>
+    <div id="people-list"></div></main>
+</section>
+
+<!-- ===================== یک مخاطب یا شماره ===================== -->
+<section class="screen" id="scr-person" hidden>
+  <header class="appbar appbar--sub"><button class="icon-btn" data-back aria-label="بازگشت"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button><h2 class="appbar__title appbar__title--sm" id="person-title"></h2>
+    <button class="icon-btn" id="person-star" type="button" aria-label="علاقه‌مندی"></button></header>
+  <main class="scroll settings settings--sub" id="person-body"></main>
+</section>
+
+<!-- ===================== تنظیمات تماس ===================== -->
+<section class="screen" id="scr-callset" hidden>
+  <header class="appbar appbar--sub"><button class="icon-btn" data-back aria-label="بازگشت"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button><h2 class="appbar__title appbar__title--sm">تنظیمات تماس</h2></header>
+  <main class="scroll settings settings--sub" id="callset-body"></main>
 </section>
 
 <!-- ===================== شماره‌گیر ===================== -->
@@ -298,7 +339,7 @@
   </div>
 </section>
 
-<nav class="nav" id="nav"><button type="button" data-go="list" data-tab="list"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg><i id="nav-badge" hidden></i></span>پیام‌ها</button><button type="button" data-go="dial" data-tab="dial"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></span>شماره‌گیر</button><button type="button" data-go="devices" data-tab="devices"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h14V5zm7 13.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg></span>دستگاه‌ها</button><button type="button" data-go="settings" data-tab="settings"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span>تنظیمات</button></nav>
+<nav class="nav" id="nav"><button type="button" data-go="list" data-tab="list"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg><i id="nav-badge" hidden></i></span>پیام‌ها</button><button type="button" data-go="calls" data-tab="calls"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 3 1-1.600-4-2.400V7z"/></svg><i id="calls-badge" hidden></i></span>تماس‌ها</button><button type="button" data-go="dial" data-tab="dial"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg></span>شماره‌گیر</button><button type="button" data-go="people" data-tab="people"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.300 0-8 1.700-8 5v1h16v-1c0-3.300-4.700-5-8-5z"/></svg></span>مخاطبین</button><button type="button" data-go="settings" data-tab="settings"><span class="nav__i"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></span>تنظیمات</button></nav>
 <div class="call" id="call-bar" hidden></div>
 <div class="scanner" id="scanner" hidden>
   <video id="scan-video" playsinline muted></video>
@@ -315,5 +356,6 @@
 <script src="vendor/jsQR.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="phone.js"></script>
 </body>
 </html>

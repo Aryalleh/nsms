@@ -17,7 +17,8 @@ sys.path.insert(0, "/opt/nsms-inbox")
 sys.dont_write_bytecode = True
 import nsms_routes as R
 
-IF, PEER, LOCAL, TABLE, MARK = "wg-ir", ("188.121.115.11", 51820), "10.77.0.2", "178", "0x1000000/0x1000000"
+# the other server, for example NSMS_TUNNEL_PEER=203.0.113.7 (Environment= in wg-ir-check.service)
+IF, PEER, LOCAL, TABLE, MARK = "wg-ir", (os.environ.get("NSMS_TUNNEL_PEER", "192.0.2.1"), 51820), "10.77.0.2", "178", "0x1000000/0x1000000"
 LIST = "/var/lib/private/nsms-inbox/routes.json"
 
 

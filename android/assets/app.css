@@ -573,3 +573,30 @@ html.dark .msg.out.line-sim2 .bubble { background: #4338ca; }
 /* CallActivity: فقط تماس؛ روی قفل صفحه چیز دیگری نباید دیده شود */
 body.call-page { background: #0f172a; } body.call-page .screen, body.call-page .nav { display: none !important; }
 .call__xfer button.no { background: #e11d48; color: #fff; }
+
+/* ---------- تماس‌ها، مخاطبین، تنظیمات تماس ---------- */
+.nav { grid-template-columns: repeat(5, 1fr); } .nav__i { padding-inline: 14px; }
+.dial-num.is-long { font-size: 20px; }
+.log__sub { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 13px; color: var(--text-2); min-width: 0; white-space: nowrap; }
+.log__sub > span { overflow: hidden; text-overflow: ellipsis; }
+.log__sub svg { width: 15px; height: 15px; color: var(--ok); } .log__sub .out { color: var(--l-sim2); } .log__sub .miss { color: var(--danger); }
+.is-miss .thread__name { color: var(--danger); font-weight: 700; }
+.log__call { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: var(--ok); flex-shrink: 0; }
+.log__call svg { width: 22px; height: 22px; } .log__call:active { background: var(--surface-2); }
+.day { list-style: none; padding: 14px 12px 4px; font-size: 13px; font-weight: 700; color: var(--text-2); }
+#people-list { padding-bottom: 24px; } #people-list .row { content-visibility: auto; contain-intrinsic-size: auto 68px; }
+.favs { display: flex; gap: 4px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; } .favs::-webkit-scrollbar { display: none; }
+.favs button { width: 76px; flex-shrink: 0; padding: 6px 2px; border-radius: 18px; font-size: 12.5px; }
+.favs .avatar { margin: 0 auto 6px; } .favs span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person { text-align: center; padding: 8px 0 18px; } .person .avatar { width: 92px; height: 92px; font-size: 36px; margin: 0 auto 12px; } .person .avatar svg { width: 46px; height: 46px; }
+.person h1 { margin: 0; font-size: 22px; overflow-wrap: anywhere; } .person p { margin: 2px 0 0; color: var(--text-2); font-size: 13.5px; }
+.person__acts { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+.person__acts button { width: 84px; padding: 10px 0; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); font-size: 12.5px; font-weight: 500; }
+.person__acts svg { display: block; margin: 0 auto 4px; color: var(--on-primary-soft); }
+#person-star.is-on { color: #f59e0b; }
+.num { display: flex; align-items: center; gap: 4px; } .num + .num { border-top: 1px solid var(--line); } .num .row__main { padding: 12px 0; }
+.num .log__call:first-of-type { color: var(--on-primary-soft); }
+.row__end { font-size: 12.5px; color: var(--text-3); flex-shrink: 0; }
+.dialog input { width: 100%; height: 48px; margin: 4px 0 8px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); outline: 0; } .dialog input:focus { border-color: var(--primary); }
+.call__msg { margin: 18px auto 0; min-height: 44px; padding: 0 22px; border-radius: 22px; background: rgba(255, 255, 255, .1); color: #fff; font-weight: 500; flex-shrink: 0; }
+.log__sub .ltag { flex-shrink: 0; overflow: visible; }

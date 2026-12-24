@@ -233,13 +233,15 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 return admin.api(self, path[len("/admin/api/"):])
             if path == "/sip/contacts" and admin and admin.sip:
                 return self._contacts()
-            if path != "/inbox" and not path.startswith(("/gw/", "/api/")):
+            if path not in ("/inbox", "/app/latest", "/app/apk") and not path.startswith(("/gw/", "/api/")):
                 return self._send(404, {"status": 404, "message": "not found"})
             auth = self.headers.get("authorization", "")
             given = auth[7:].strip().encode() if auth.lower().startswith("bearer ") else b""
             kid = None if not given else 0 if hmac.compare_digest(given, key) else gateway.key_id(given)
             if kid is None:
                 return self._send(401, {"status": 401, "message": "invalid app key"})
+            if path.startswith("/app/"):
+                return self._app(path[5:])
             if path.startswith("/gw/"):
                 return self._gateway(path[4:], kid)
             if not gateway.api_allowed(kid):
@@ -263,6 +265,25 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 log.exception("inbox failed")
                 return self._send(502, {"status": 502, "message": "panel unreachable"})
             self._send(200, raw=raw)
+
+        def _app(self, op):
+            """نسخه تازه اپ که publish-app.sh گذاشته است: app/app.json و app/nsms.apk کنار همین فایل"""
+            here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app")
+            try:
+                with open(os.path.join(here, "app.json"), encoding="utf-8") as f:
+                    info = json.load(f)
+                if op == "latest":
+                    return self._send(200, info)
+                with open(os.path.join(here, "nsms.apk"), "rb") as f:
+                    data = f.read()
+            except (OSError, ValueError):
+                return self._send(404, {"status": 404, "message": "no app version on this server"})
+            self.send_response(200)
+            self.send_header("content-type", "application/vnd.android.package-archive")
+            self.send_header("content-length", str(len(data)))
+            self.send_header("cache-control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
 
         def _api(self, op, kid):
             if not line or op not in ("messages", "send"):

@@ -1,214 +1,87 @@
-# اپ ساده ارسال پیامک (نواتل)
+# nsms: a GSM gateway on an Android phone
 
-یک اپ وب کوچک برای ارسال پیامک با **قالب شخصی‌سازی‌شده** از طریق وب‌سرویس نواتل
-(`POST https://navaphone.com/sms/api/v2/send/pattern`).
+[فارسی](README.fa.md)
 
-- بدون هیچ وابستگی خارجی؛ فقط Node.js نسخه ۱۸ یا بالاتر
-- کلید API فقط روی سرور نگه داشته می‌شود و به مرورگر نمی‌رسد
-- ارسال به یک یا چند شماره (هر شماره در یک خط)
-- تعریف متغیرهای قالب (`#name#` ← `name`)
-- اعتبارسنجی شماره‌ها (`09xxxxxxxxx`، `9xxxxxxxxx`، `98xxxxxxxxxx`) و تبدیل ارقام فارسی
-- نمایش نتیجه هر شماره همراه با معنی کد پاسخ نواتل
+nsms turns an ordinary Android phone into a **GSM gateway**. VoIP users make and answer calls through the phone's SIM
+cards, and the SIM's text messages can be sent and read from another phone, a web panel or an API. The phone needs no
+root, and everything runs on your own server.
 
-## راه‌اندازی
-
-```bash
-cp .env.example .env      # سپس NAVAPHONE_API_KEY را در .env بنویسید
-npm start                 # یا: node server.js
+```
+ SIM card ── Android phone (nsms app) ──TLS/SRTP──┐
+                                                  ├── your server: Asterisk + nsms-inbox + web panel
+ softphones, other phones, SIP provider ──────────┘
 ```
 
-سپس آدرس <http://localhost:3000> را باز کنید.
+## What it does
 
-## تنظیمات (.env)
+**Calls**
+- VoIP users call out through SIM 1 or SIM 2 of any connected phone, with fallback to the next line
+- Incoming SIM calls ring the extensions you choose
+- Extensions, voice menu (IVR), voicemail, opening hours, call transfer, your own SIP provider as a line
+- Two-way call audio without root, through a small helper started with adb
 
-| متغیر | توضیح |
-|---|---|
-| `NAVAPHONE_API_KEY` | کلید API پنل (الزامی) — در هدر `Authorization` ارسال می‌شود |
-| `AUTH_PREFIX` | پیشوند کلید در هدر، مثلاً `Bearer` (پیش‌فرض: بدون پیشوند) |
-| `DEFAULT_SRC_PHONE` | شماره مبدا پیش‌فرض فرم |
-| `PORT` | پورت سرور (پیش‌فرض ۳۰۰۰) |
-| `NAVAPHONE_API_URL` | آدرس وب‌سرویس (برای تست؛ معمولاً لازم نیست) |
+**Messages**
+- SMS of both SIMs, also from a second phone: directly on the same Wi-Fi (encrypted) or through your server
+- Web panel to search and send, and a simple HTTP API
+- Optional line of the SMS provider Navatel
 
-## API داخلی
+**The Android app**
+- Messages, dial pad, call log, contacts, and its own call screen as the phone's default phone app
+- Blocking, reject with a message, call forwarding and call waiting per SIM
+- Can update itself from your server
 
-`POST /api/send`
+**Admin panel**: users, lines and routing, a separate key for each device, usage and status.
 
-```json
-{
-  "src_phone": "982182800000",
-  "template_id": 9999,
-  "subject": "موضوع",
-  "phones": "09121234567\n09351234567",
-  "parameters": [{ "name": "name", "value": "علی" }]
-}
-```
+## Before you start
 
-پاسخ:
+- Call audio through the SIM is confirmed on a **Samsung Galaxy S25**. Other models may not allow it; there is no list of
+  supported phones yet. Everything else needs Android 5 or later (call control: Android 12 or later).
+- The audio helper has to be started again after each restart of the phone.
+- The app and panel are in Persian. The technical guides are in English.
+- Calls and messages through a SIM are charged by its operator. Check its terms and the law where you live before you
+  share a SIM, and ask before recording or forwarding other people's messages.
 
-```json
-{ "total": 2, "success": 2, "failed": 0,
-  "results": [{ "phone": "09121234567", "ok": true, "code": 200, "message": "موفق" }] }
-```
+## Getting started
 
-## کدهای پاسخ نواتل
+1. **Server** (Linux with systemd, Python 3.8 or later):
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo bash -s -- --domain sms.example.com
+   ```
+   This installs the panel and the message gateway and prints the keys. Running it again updates.
+2. **App**: install [`dist/nsms.apk`](dist/nsms.apk) or build it (below), then enter your server's address and key in Settings.
+3. **Calls**: set up Asterisk by hand with [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md), then start the audio helper on the SIM phone:
+   ```bash
+   android/tools/bridge.sh -s SERIAL
+   ```
 
-| کد | معنی |
-|---|---|
-| 200 | موفق |
-| 1000 | گیرنده‌ای وجود ندارد یا همه گیرنده‌ها مسدود شده‌اند |
-| 1001 | موجودی کافی نیست |
-| 1002 | شماره مقصد معتبر نیست |
-| 1003 | فرمت فایل اشتباه است |
-| 1005 | تعداد درخواست‌ها برای این شماره از سقف ساعتی بیشتر شده |
-| 1006 | قبلاً برای این شماره کد OTP ارسال شده |
-| 1007 | قالب وجود ندارد |
-| 500 | خطای سرور |
+### Build the app
 
-## اپ اندروید «پیام‌ها» (APK)
-
-فایل نصبی آماده: [`dist/nsms.apk`](dist/nsms.apk) (اندروید ۵ به بالا)
-
-یک اپ پیامک شخصی شبیه اپ پیامک گوشی که سه خط را با هم مدیریت می‌کند:
-**سیم‌کارت ۱**، **سیم‌کارت ۲** و **خط API نواتل**.
-
-- پیامک‌های دریافتی و ارسالی هر دو سیم‌کارت از پایگاه پیامک گوشی خوانده و زنده به‌روز می‌شوند
-- همه پیام‌های یک شماره، از هر خطی، در یک گفتگو با برچسب خط (۱، ۲، API) نمایش داده می‌شوند
-- انتخاب خط ارسال در هر گفتگو؛ پاسخ پیش‌فرض با همان سیم‌کارتی که پیام از آن آمده
-- فیلتر گفتگوها بر اساس خط، و انتخاب خط پیش‌فرض در تنظیمات
-
-- لیست گفتگوها با جستجو، آواتار، پیش‌نویس و وضعیت آخرین پیام
-- صفحه گفتگو با حباب‌های پیام، تفکیک روز، وضعیت ارسال (در حال ارسال / ارسال شد / ناموفق) و ارسال دوباره
-- شمارنده نویسه و تعداد پیامک (فارسی ۷۰، لاتین ۱۶۰)
-- گفتگوی جدید با وارد کردن شماره یا انتخاب از مخاطبین گوشی
-- لمس طولانی برای کپی، حذف و ارسال دوباره
-- حالت روشن و تاریک خودکار، فونت وزیرمتن
-
-### خط API نواتل (کاملاً روی سرور)
-
-از نسخه ۴٫۱۴ ارسال، دریافت و نگهداری پیامک‌های خط API روی سرور [`nsms-inbox`](server/nsms-inbox) انجام می‌شود.
-گوشی‌ها کلید نواتل را ندارند و فقط با سرور خودتان حرف می‌زنند. راهنمای کامل: [`docs/API-SMS.md`](docs/API-SMS.md).
-
-۱. در پنل نواتل (بخش ویژه برنامه‌نویسان) یک قالب بسازید که کل متنش فقط `#text#` باشد؛ وب‌سرویس نواتل فقط با قالب می‌فرستد.
-۲. در پنل مدیریت سرور، بخش «خط API نواتل»، کلید API، شماره فرستنده و شناسه قالب را وارد کنید.
-۳. همان‌جا تیک گوشی‌هایی را بزنید که اجازه استفاده دارند. برای هر گوشی یک کلید جدا بسازید («کلیدها و دستگاه‌ها»).
-
-برای دریافت، نام کاربری و رمز پنل نواتل باید روی سرور باشد ([نصب سرور](#نصب-سرور-با-یک-دستور)). دریافت از همان درخواستی است که صفحه
-«گزارش دریافت» پنل `cp.navatel.ir` می‌فرستد؛ رسمی نیست و ممکن است با تغییر پنل از کار بیفتد.
-
-با گزینه «دریافت در پس‌زمینه و اعلان» پیام تا حدود نیم دقیقه بعد از رسیدن اعلان می‌شود، حتی وقتی اپ بسته است.
-برای اطمینان، بهینه‌سازی باتری را برای اپ خاموش کنید.
-
-نسخه شخصی با آدرس و کلید سرور از پیش واردشده (فایل `android/assets/config.js` در مخزن نمی‌آید):
-
-```bash
-NSMS_SVC_URL=https://your-host/nsms NSMS_SVC_KEY=... ./android/build.sh
-```
-
-> نسخه شخصی کلید سرویس را دارد؛ آن را منتشر نکنید. `dist/nsms.apk` بدون کلید ساخته می‌شود.
-
-### گوشی دیگر (ارسال و دریافت با سیم‌کارت‌های گوشی دوم)
-
-اپ را روی هر دو گوشی نصب کنید. در تنظیمات، بخش «گوشی دیگر»: روی گوشی سیم‌کارت‌دار «اشتراک» و روی گوشی دوم
-«استفاده» را روشن کنید. راه اتصال:
-
-- **مستقیم:** بدون سرور؛ هر دو گوشی روی یک وای‌فای یا هات‌اسپات (پورت 47821 روی TCP و UDP). رمزنگاری AES-256-GCM با کد اتصال.
-- **سرور:** از هر جا، از راه `nsms-inbox` با همان `APP_KEY`. متن پیامک‌ها `GW_KEEP_DAYS` روز (پیش‌فرض ۷) در `gateway.db` می‌ماند.
-- **خودکار:** اول مستقیم، بعد سرور. هر پیامک شناسه دارد و میزبان شناسه تکراری را دوباره ارسال نمی‌کند.
-
-فقط پیامک‌های بعد از روشن شدن اشتراک منتقل می‌شوند. پیامکی که گوشی میزبان نگیرد لغو می‌شود و دیر ارسال نمی‌شود.
-هر کسی که `APP_KEY` یا یکی از کلیدها را داشته باشد می‌تواند با سیم‌کارت‌های اشتراکی پیامک بفرستد و بخواند؛ اجازه جدا فقط برای خط API است.
-
-```bash
-curl https://your-host/nsms/gw/devices  -H "Authorization: Bearer $APP_KEY" -d '{}'
-curl https://your-host/nsms/gw/send     -H "Authorization: Bearer $APP_KEY" \
-     -d '{"device":"<id>","sub":1,"dest":"09121234567","text":"سلام","wait":20}'
-curl https://your-host/nsms/gw/messages -H "Authorization: Bearer $APP_KEY" -d '{"device":"<id>","after":0}'
-```
-
-### تماس صوتی (شماره‌گیری و کنترل خروجی)
-
-گوشی بدون سیم‌کارت می‌تواند گوشی دارای سیم‌کارت را وادار به گرفتن یک شماره کند و خروجی صدای آن را کنترل کند
-(گوشی/اسپیکر/بلوتوث)، بی‌صدا و قطع. صدای تماس روی همان گوشی سیم‌کارت‌دار پخش می‌شود (به گوشی دوم منتقل نمی‌شود).
-
-- در گفتگو، دکمه تماس را بزنید؛ یک نوار کنترل باز می‌شود.
-- برای کلیدها، بلوتوث و قطع مطمئن تماس، روی گوشی سیم‌کارت‌دار (اندروید ۱۲ یا بالاتر) اجازه **کنترل تماس** لازم است. کمک‌کننده صدا آن را خودش می‌دهد؛ یا با
-  `adb shell appops set ir.nsms.app MANAGE_ONGOING_CALLS allow`. برنامه تلفن خود گوشی همان می‌ماند.
-- اگر می‌خواهید صفحه تماس هم از nsms باشد، در شماره‌گیر «برنامه تلفن پیش‌فرض» را بزنید.
-  بدون آن فقط روشن/خاموش کردن اسپیکر به‌صورت تقریبی کار می‌کند.
-- چند گوشی هم‌زمان: در حالت «سرور»، یک گوشی سیم‌کارت‌های چند گوشی دیگر را می‌بیند؛ هر سیم‌کارت یک خط جدا (⇄) است.
-
-> این بخش («گوشی دیگر») فقط شماره‌گیری و کنترل خروجی را از راه دور می‌دهد. برای شنیدن و صحبت کردن از دستگاه دیگر،
-> از «خط SIP» در بخش بعد استفاده کنید.
-
-### تماس اینترنتی (VoIP) با سیم‌کارت گوشی
-
-با یک سرور Asterisk، کاربران VoIP با سیم‌کارت گوشی دیگر تماس می‌گیرند و صدا دوطرفه منتقل می‌شود؛ بدون روت.
-
-- هر کاربر یک شماره داخلی (۲۰۱ تا ۲۹۹) دارد و کاربران با هم رایگان تماس می‌گیرند.
-- تماس بیرونی از چند خط به ترتیب: سیم ۱ یا ۲ هر گوشی، یا ارائه‌دهنده SIP دلخواه. اگر یکی در دسترس نبود، بعدی امتحان می‌شود.
-- تماس ورودی سیم‌کارت (از نسخه ۴٫۱۳) به کاربرانی که انتخاب می‌کنید زنگ می‌زند. هنوز با تماس واقعی آزمایش نشده است.
-- از نسخه ۴٫۱۷: انتخاب خط خروجی در شماره‌گیر اپ، منوی صوتی (IVR)، پیام‌گیر، ساعت کاری و انتخاب مقصد هر خط ورودی در پنل.
-- اتصال از اینترنت با TLS و SRTP، یا از راه تیل‌اسکیل. همه‌چیز در پنل مدیریت، بخش «دروازه SIP»، تنظیم می‌شود.
-
-روی گوشی سیم‌کارت‌دار باید «کمک‌کننده صدا» روشن باشد. **بعد از هر بار روشن شدن گوشی یا به‌روزرسانی اپ دوباره راه‌اندازی شود:**
-
-```bash
-android/tools/bridge.sh -s SERIAL
-```
-
-تماس واقعی با صدا روی Galaxy S25 تأیید شده است؛ روی گوشی‌های دیگر بستگی به مدل دارد.
-راهنمای کامل، تنظیم سرور و رفع اشکال: [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md) · تغییرات نسخه‌ها: [`CHANGELOG.md`](CHANGELOG.md)
-
-### نصب سرور با یک دستور
-
-روی یک لینوکس دارای systemd و پایتون ۳٫۸ به بالا:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo bash
-```
-
-تا وقتی مخزن خصوصی است، یک توکن GitHub با دسترسی خواندن همین مخزن لازم است:
-
-```bash
-read -rsp 'GitHub token: ' GITHUB_TOKEN; export GITHUB_TOKEN
-curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
-  https://raw.githubusercontent.com/aryalleh/nsms/api-inbox/install.sh | sudo --preserve-env=GITHUB_TOKEN bash
-```
-
-- کلید اپ (`APP_KEY`) و رمز مدیر (`ADMIN_PASSWORD`) خودکار ساخته و در `/etc/nsms-inbox.env` نوشته می‌شوند.
-- نام کاربری نواتل را می‌پرسد؛ با Enter رد کنید تا سرور فقط برای «گوشی دیگر» کار کند.
-- HTTPS با Caddy روی سرور تازه: `| sudo bash -s -- --domain sms.example.com`. اگر وب‌سرور دیگری باشد، فقط تنظیم لازم را چاپ می‌کند.
-- اجرای دوباره = به‌روزرسانی؛ تنظیمات و داده‌ها می‌مانند و اگر نسخه تازه بالا نیاید، نسخه قبلی برمی‌گردد.
-- حذف: `| sudo bash -s -- --uninstall`
-- این نصب‌کننده Asterisk را نصب نمی‌کند؛ برای تماس VoIP [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md) را ببینید.
-
-### پنل مدیریت
-
-`https://your-host/nsms/admin` با `ADMIN_PASSWORD`: وضعیت گوشی‌ها و نواتل، جستجوی پیامک‌ها، ارسال، پیامک‌های خط API،
-و ساخت یا باطل کردن کلید جدا برای هر گوشی. اگر `ADMIN_PASSWORD` خالی باشد پنل خاموش است.
-این پنل متن پیامک‌ها، از جمله رمزهای یک‌بارمصرف، را نشان می‌دهد؛ فقط با HTTPS استفاده کنید و رمزش را به کسی ندهید.
-
-### دسترسی‌ها
-
-اپ برای سیم‌کارت‌ها اجازه «پیامک» (خواندن و ارسال) و «تلفن» (شناسایی سیم‌کارت‌ها) می‌خواهد.
-در اندروید ۱۳ به بالا اگر این گزینه‌ها برای اپی که خارج از Play نصب شده غیرفعال بود:
-اطلاعات برنامه ← منوی ⋮ ← «اجازه تنظیمات محدودشده»، سپس دوباره اجازه دهید.
-
-اپ پیامک اصلی گوشی همچنان اپ پیش‌فرض می‌ماند و اعلان پیامک‌های جدید را نشان می‌دهد؛ حذف پیامک‌های
-سیم‌کارت هم فقط از همان اپ ممکن است. MMS پشتیبانی نمی‌شود.
-
-### ساخت دوباره APK (بدون Gradle و Android Studio)
+No Gradle and no Android Studio:
 
 ```bash
 sudo apt-get install -y openjdk-17-jdk aapt dalvik-exchange zipalign apksigner android-sdk-platform-23
-./android/build.sh        # خروجی: android/build/nsms.apk
+./android/build.sh        # android/build/nsms.apk
 ```
 
-رابط کاربری در `android/assets` (HTML/CSS/JS) و پل ارتباطی با اندروید در
-`android/src/ir/nsms/app/MainActivity.java` است.
+The first build makes a signing key of your own. An app signed with it cannot be installed over the official one.
 
-> `android/nsms.keystore` یک کلید امضای آزمایشی با رمز `nsms1234` است تا نسخه‌های بعدی
-> روی نسخه قبلی نصب شوند. برای انتشار عمومی کلید اختصاصی بسازید.
+## Documentation
+
+| | |
+|---|---|
+| [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md) | Calls: server, panel, routing, troubleshooting |
+| [`docs/CALL-AUDIO.md`](docs/CALL-AUDIO.md) | How the audio of a SIM call is reached without root |
+| [`docs/API-SMS.md`](docs/API-SMS.md) | The Navatel SMS line |
+| [`README.fa.md`](README.fa.md) | Detailed guide in Persian |
+| [`CHANGELOG.md`](CHANGELOG.md) | Versions |
+
+## Security
+
+- Use HTTPS. The panel shows message texts, including one-time passwords; keep `ADMIN_PASSWORD` to yourself.
+- Whoever has `APP_KEY` or a device key can send and read SMS through the shared SIMs. Give each device its own key.
+- Never open plain SIP (5060) to the internet.
+- **Versions up to 4.25 were signed with a test key that is in this repository's history.** Do not install APKs of those
+  versions from other places. From 4.26 the app has a new, private key; on Android 9 or later it installs over the old version.
 
 ## License
 

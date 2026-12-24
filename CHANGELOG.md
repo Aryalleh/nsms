@@ -2,6 +2,18 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.26 (2026-12-24, app and server; not yet tried on a phone)
+
+- New "Calls" page: SIM and SIP calls together, by day, with filters, search, calling back on the same line and deleting. Missed calls are counted on the tab
+- New "Contacts" page: favourites, extensions, search, and a page for each contact or number with its calls, blocking, editing, sharing and deleting
+- New "Call settings" page: fixed line for calls, blocked numbers, rejecting hidden numbers, silencing unknown numbers, ready-made replies, key tones, and the operator's services (call forwarding, call waiting, own number) for each SIM
+- Incoming calls can be rejected with a text message
+- Operator codes such as `*140#` can be dialled. This only works from the phone itself, not for VoIP users or other phones
+- Automatic update: `server/publish-app.sh` puts an APK on the server. The sound helper installs it without asking when there is no call; without the helper Android asks. Only an APK with the same signing key is accepted
+- Devices moved from the tabs to Settings
+- New private signing key. It installs over older versions on Android 9 and later; the old key was a public test key
+- The app is now called nsms, and no server address is built in: enter your own in Settings
+
 ## 4.25 (2026-12-24, app only)
 
 - nsms can be the default phone app. It then shows its own call screen instead of the phone's, also over the lock screen, with an incoming-call notification, call waiting, holding, choice of the SIM and the proximity sensor. The phone still does the ringing

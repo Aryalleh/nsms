@@ -10,7 +10,8 @@ cd "$(dirname "$0")"
 ANDROID_JAR=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
 DX=${DX:-/usr/lib/android-sdk/build-tools/debian/dx}
 OUT=build
-KEYSTORE=${KEYSTORE:-nsms.keystore}
+KEYSTORE=${KEYSTORE:-dev.keystore}                     # کلید آزمایشی خودتان؛ در مخزن نیست
+RELEASE=${NSMS_SIGN_DIR:-$HOME/.config/nsms}           # کلید انتشار، اگر روی همین رایانه باشد
 
 rm -rf "$OUT" && mkdir -p "$OUT/gen" "$OUT/classes"
 
@@ -39,14 +40,22 @@ aapt package -f -M AndroidManifest.xml -S res -A assets -I "$ANDROID_JAR" -F "$O
 (cd "$OUT" && aapt add unsigned.apk classes.dex >/dev/null)
 zipalign -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-if [ ! -f "$KEYSTORE" ]; then
+if [ ! -f "$RELEASE/release.keystore" ] && [ ! -f "$KEYSTORE" ]; then
   echo "==> ساخت کلید امضا ($KEYSTORE)"
   keytool -genkeypair -keystore "$KEYSTORE" -storepass nsms1234 -keypass nsms1234 \
     -alias nsms -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=nsms" >/dev/null 2>&1
 fi
 
 echo "==> امضا"
-apksigner sign --ks "$KEYSTORE" --ks-pass pass:nsms1234 --key-pass pass:nsms1234 \
-  --out "$OUT/nsms.apk" "$OUT/aligned.apk"
+if [ -f "$RELEASE/release.keystore" ]; then
+  # نسخه‌های تا 4.25 با کلیدی امضا شده‌اند که عمومی شده است. lineage به اندروید ۹ به بعد ثابت می‌کند کلید تازه جانشین آن است،
+  # پس روی نسخه قبلی نصب می‌شود و بعد از آن کلید قدیمی دیگر پذیرفته نمی‌شود.
+  export NSMS_KEY_PASS OLD_PASS=nsms1234
+  NSMS_KEY_PASS=$(sed -n 's/^NSMS_KEY_PASS=//p' "$RELEASE/sign.env")
+  apksigner sign --lineage "$RELEASE/lineage" --rotation-min-sdk-version 28 --ks "$RELEASE/old.keystore" --ks-pass env:OLD_PASS \
+    --next-signer --ks "$RELEASE/release.keystore" --ks-pass env:NSMS_KEY_PASS --out "$OUT/nsms.apk" "$OUT/aligned.apk"
+else
+  apksigner sign --ks "$KEYSTORE" --ks-pass pass:nsms1234 --key-pass pass:nsms1234 --out "$OUT/nsms.apk" "$OUT/aligned.apk"
+fi
 apksigner verify "$OUT/nsms.apk"
 echo "APK آماده است: android/$OUT/nsms.apk"

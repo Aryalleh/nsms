@@ -1,7 +1,7 @@
 {
   "name": "nsms",
   "version": "1.0.0",
-  "description": "اپ ساده ارسال پیامک با وب‌سرویس نواتل (navaphone)",
+  "description": "nsms: Android GSM gateway. This file only starts the old Navatel web form (server.js)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

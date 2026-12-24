@@ -16,6 +16,7 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -95,16 +96,18 @@ public class SipService extends Service {
     static void notifyUi() { MAIN.post(new Runnable() { @Override public void run() { changed(); } }); }
 
     /** سرور فهرست داخلی‌ها؛ رمز فقط با HTTPS و فقط به همان سرور SIP می‌رود */
-    private static String webHost(SharedPreferences p) {
+    private static String webHost(Context c, SharedPreferences p) {
         String h = p.getString("host", "");
-        if ("100.91.61.81".equals(h)) return "eu-1.mfadem.ir";
-        return h.matches("[A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*") ? h : "";
+        if (h.matches("[A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*")) return h;
+        // نشانی عددی (تیل‌اسکیل) گواهی HTTPS ندارد؛ سرور nsms خود کاربر از تنظیمات
+        String u = Uri.parse(c.getSharedPreferences(InboxJob.PREFS, MODE_PRIVATE).getString("svcUrl", "")).getHost();
+        return u == null || !u.matches("[A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*") ? "" : u;
     }
 
     /** داخلی‌ها از سرور، یا آخرین فهرست ذخیره‌شده (نخ پس‌زمینه) */
     static String contacts(Context c) {
         SharedPreferences p = prefs(c);
-        String h = webHost(p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + "}";
+        String h = webHost(c, p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + "}";
         if (!ready(p) || h.isEmpty()) return "{}";
         java.net.HttpURLConnection k = null;
         try {
@@ -279,7 +282,8 @@ public class SipService extends Service {
                 public void run() {
                     if (client == null || client != owner) return;
                     if ("ended".equals(s)) { endCall(info); return; }
-                    if (callState.isEmpty()) { callMuted = false; xfer = ""; }
+                    if (callState.isEmpty()) { callMuted = false; xfer = ""; logStart = System.currentTimeMillis(); logTalk = 0; }
+                    if ("active".equals(s) && logTalk == 0) logTalk = System.currentTimeMillis();
                     if (info.startsWith("transfer:")) { xfer = info; changed(); return; }
                     callState = s; callIncoming = incoming;
                     if (bridge == null) callNumber = incoming ? number : number.replaceFirst("(?<=[0-9])\\*[a-z].*", "");    // خط انتخابی جزو شماره نیست
@@ -420,11 +424,19 @@ public class SipService extends Service {
         return true;
     }
 
+    /** برای گزارش تماس: شروع زنگ و شروع مکالمه */
+    private long logStart, logTalk;
+
+    static boolean busy() { return self != null && !callState.isEmpty(); }
+
     private void endCall(String why) {
         boolean bridged = bridge != null;
         if (bridged) { bridge.cancel(); bridge = null; }
         boolean missed = !bridged && callIncoming && "missed".equals(why);
         String number = callNumber;
+        if (!bridged && logStart > 0 && !number.isEmpty())
+            PhoneBook.sip(this, number, !callIncoming ? 2 : logTalk > 0 ? 1 : missed ? 3 : 5, logStart, logTalk > 0 ? (System.currentTimeMillis() - logTalk) / 1000 : 0);
+        logStart = 0;
         callState = ""; callNumber = ""; callMuted = false; callIncoming = false;
         callEnd = why; endSeq++;
         nm().cancel(RING_ID);

@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIF = 9;
     private static final int REQ_CAMERA = 11;
     private static final int REQ_MIC = 12;
+    private static final int REQ_BOOK = 13;
     private int pendingMicCb = -1;
     private final Runnable sipChanged = new Runnable() {
         @Override
@@ -136,6 +137,7 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html" + (callPage() ? "#call" : ""));
         if (callPage()) return;
         takeDial(getIntent());
+        Updater.schedule(this);
         registerSmsObserver();
         SipService.onChange = sipChanged;
         InboxJob.onNew = inboxNew;
@@ -148,9 +150,12 @@ public class MainActivity extends Activity {
     void js(String code) { if (pageReady) web.evaluateJavascript(code, null); }
 
     private String pendingDial;
+    private boolean pendingCalls;
+    private int pendingBookCb = -1;
 
     /** لمس یک شماره در برنامه‌های دیگر: در شماره‌گیر نوشته شود، بدون گرفتن */
     private void takeDial(Intent i) {
+        if (i != null && Intent.ACTION_VIEW.equals(i.getAction()) && "vnd.android.cursor.dir/calls".equals(i.getType())) { pendingCalls = true; deliverOpen(); return; }
         if (i == null || !Intent.ACTION_DIAL.equals(i.getAction())) return;
         String n = i.getData() == null || !"tel".equals(i.getData().getScheme()) ? "" : String.valueOf(i.getData().getSchemeSpecificPart()).replaceAll("[^0-9+*#]", "");
         pendingDial = n.length() > 20 ? "" : n;
@@ -178,6 +183,7 @@ public class MainActivity extends Activity {
 
     /** باز کردن گفتگوی اعلان لمس‌شده */
     private void deliverOpen() {
+        if (pageReady && pendingCalls) { pendingCalls = false; js("window.__nsms && window.__nsms.calls && window.__nsms.calls()"); }
         if (pageReady && pendingDial != null) { js("window.__nsms && window.__nsms.dial && window.__nsms.dial(" + JSONObject.quote(pendingDial) + ")"); pendingDial = null; }
         if (!pageReady || pendingOpen == null) return;
         String key = pendingOpen;
@@ -418,6 +424,11 @@ public class MainActivity extends Activity {
         if (code == REQ_MIC) {
             if (pendingMicCb >= 0) resolve(pendingMicCb, "{\"granted\":" + granted(Manifest.permission.RECORD_AUDIO) + "}");
             pendingMicCb = -1;
+            return;
+        }
+        if (code == REQ_BOOK) {
+            if (pendingBookCb >= 0) resolve(pendingBookCb, simInfoJson());
+            pendingBookCb = -1;
             return;
         }
         if (code == REQ_NOTIF) {
@@ -713,6 +724,60 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        /** مخاطبین، گزارش تماس، مسدودها، کدها؛ نگاه کنید به PhoneBook.run */
+        @JavascriptInterface
+        public void book(final String op, final String json, final int id) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    JSONObject a;
+                    try { a = new JSONObject(json); } catch (Exception e) { a = new JSONObject(); }
+                    resolve(id, PhoneBook.run(MainActivity.this, op, a).toString());
+                }
+            }, "book").start();
+        }
+
+        /** صفحه‌ای از خود اندروید: ویرایش مخاطب، صدای زنگ، تنظیمات اپراتور… */
+        @JavascriptInterface
+        public void bookScreen(final String what, final String json, final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    boolean ok = false;
+                    try { Intent i = PhoneBook.screen(MainActivity.this, what, new JSONObject(json)); if (i != null) { startActivity(i); ok = true; } } catch (Exception ignored) { }
+                    resolve(id, "{\"ok\":" + ok + "}");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void requestBook(final int id) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (Build.VERSION.SDK_INT < 23) { resolve(id, simInfoJson()); return; }
+                    pendingBookCb = id;
+                    requestPermissions(new String[]{Manifest.permission.READ_CALL_LOG, Manifest.permission.WRITE_CALL_LOG,
+                            Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS}, REQ_BOOK);
+                }
+            });
+        }
+
+        /** صدای کلید شماره‌گیر، مگر در حالت بی‌صدا */
+        @JavascriptInterface
+        public void keyTone(String k) {
+            int n = k.length() == 1 ? "0123456789*#".indexOf(k) : -1;
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (n < 0 || am == null || am.getRingerMode() != android.media.AudioManager.RINGER_MODE_NORMAL) return;
+            synchronized (this) {
+                try {
+                    if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_DTMF, 60);
+                    tone.startTone(n, 120);      // TONE_DTMF_0…9، S و P پشت سر هم‌اند
+                } catch (Exception ignored) { }
+            }
+        }
+        private android.media.ToneGenerator tone;
 
         /** پرسش سیستم برای «برنامه تلفن پیش‌فرض» */
         @JavascriptInterface

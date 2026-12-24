@@ -95,6 +95,7 @@ public final class ShellBridge {
             if (!"0".equals(callState())) exec("input", "keyevent", "KEYCODE_ENDCALL");
             out.write("ok\n".getBytes());
         } else if ("report".equals(cmd)) out.write((report.replace('\n', ' ') + "\n").getBytes("UTF-8"));
+        else if (cmd.matches("install [0-9]{4,8}")) install(s, in, out, Integer.parseInt(cmd.substring(8)));
         else if ("audio".equals(cmd)) {
             try { audio(s, in, out); }
             catch (Throwable e) { if (!report.startsWith("down=")) report = "err=" + root(e); throw new Exception(root(e)); }
@@ -133,6 +134,35 @@ public final class ShellBridge {
         p.waitFor();
         for (int i = 0; i < 4; i++) if (ring[i]) return (i + 1) + " " + (num[i] == null || num[i].isEmpty() ? "-" : num[i]);
         return "-";
+    }
+
+    /** فقط نسخه تازه‌تر خود nsms، و نه وسط تماس. امضا را pm با نسخه نصب‌شده مقایسه می‌کند. */
+    private static synchronized void install(Socket s, InputStream in, OutputStream out, int size) throws Exception {
+        java.io.File f = new java.io.File("/data/local/tmp/nsms-update.apk");
+        try {
+            s.setSoTimeout(30000);
+            java.io.FileOutputStream w = new java.io.FileOutputStream(f);
+            try {
+                byte[] b = new byte[65536];
+                for (int left = size, n; left > 0; left -= n) { if ((n = in.read(b, 0, Math.min(b.length, left))) < 0) return; w.write(b, 0, n); }
+            } finally { w.close(); }
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
+            if (pi == null || !"ir.nsms.app".equals(pi.packageName)) { out.write("not nsms\n".getBytes()); return; }
+            Socket a = audio;
+            if (!"0".equals(callState()) || (a != null && !a.isClosed())) { out.write("in a call\n".getBytes()); return; }
+            java.lang.Process p = new ProcessBuilder("pm", "install", "-r", f.getPath()).redirectErrorStream(true).start();
+            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String last = "", l;
+            while ((l = r.readLine()) != null) if (!l.trim().isEmpty()) last = l.trim();
+            p.waitFor();
+            boolean ok = last.startsWith("Success");
+            System.out.println("update: " + last);
+            try { out.write((ok ? "ok\n" : last.substring(0, Math.min(90, last.length())) + "\n").getBytes("UTF-8")); } catch (Exception ignored) { }      // برنامه با نصب بسته می‌شود
+            if (!ok) return;
+        } finally { f.delete(); }
+        // کمک‌برنامه از داخل همان APK اجرا می‌شود، پس با نسخه تازه از نو شروع شود
+        new ProcessBuilder("sh", "-c", "(sleep 3; CLASSPATH=$(pm path ir.nsms.app | head -1 | cut -d: -f2) exec setsid app_process /system/bin --nice-name=nsms_bridge ir.nsms.app.bridge.ShellBridge) </dev/null >/data/local/tmp/nsms-bridge.log 2>&1 &").start().waitFor();
+        System.exit(0);
     }
 
     private static void exec(String... c) throws Exception {

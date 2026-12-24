@@ -3,3 +3,4 @@ node_modules/
 android/build/
 __pycache__/
 android/assets/config.js
+*.keystore
