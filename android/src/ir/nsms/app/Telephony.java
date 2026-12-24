@@ -62,7 +62,16 @@ final class Telephony {
         } catch (SecurityException e) { return -2; } catch (Exception e) { return -3; }
     }
 
+    /** وضعیت تماس سیم، همراه وضعیت انتقالش به داخلی‌ها */
     static JSONObject state(Context c) {
+        JSONObject s = simState(c);
+        try {
+            if (s.optBoolean("active")) s.put("canXfer", "active".equals(s.optString("state")) && SipService.canGive()).put("xfer", SipService.given());
+        } catch (Exception ignored) { }
+        return s;
+    }
+
+    private static JSONObject simState(Context c) {
         try {
             if (CallService.self != null) {
                 JSONObject s = CallService.state();
@@ -82,6 +91,10 @@ final class Telephony {
     }
 
     static boolean control(Context c, String action) {
+        if (action.startsWith("transfer:")) {
+            JSONObject s = simState(c);
+            return "active".equals(s.optString("state")) && SipService.give(action, s.optString("number"));
+        }
         if (CallService.self != null) return CallService.control(action);
         try {
             AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);

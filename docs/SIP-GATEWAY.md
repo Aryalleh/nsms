@@ -272,6 +272,16 @@ registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` noti
 
 **Contact list:** `POST /nsms/sip/contacts` with the app's own SIP username and password. It also returns the user's lines. 10 wrong tries block an address for 10 minutes.
 
+### Keys during a call
+
+The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by an 80 ms gap; if the other side has no `telephone-event`, the tone goes into the sound. A gateway phone that receives a key plays it through the mobile network if nsms is its default phone app, else as a tone in the sound of the SIM call.
+
+### Transfer
+
+- **Running SIM call of a gateway phone:** the app calls `to<extension>_<number>` (only allowed in `from-gateway`), shows that number to the extension, and starts the sound bridge when the extension answers. Needs the gateway switch, the sound helper and a registered SIP account on that phone; without them the button is hidden. When either side hangs up the SIM call ends too, except with "برگرداندن به این گوشی".
+- **VoIP call:** the app sends a REFER. If the new extension does not answer in 45 seconds, declines or is offline, `nsms-user` rings the first user again (`BLINDTRANSFER`).
+- **Through another linked phone:** the actions `transfer:<extension>` and `transfer:back` go to the SIM phone like mute and hang up.
+
 ## 9. Troubleshooting
 
 | Problem | Check |

@@ -3,6 +3,9 @@
 // Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 package ir.nsms.app;
 
+import android.os.SystemClock;
+import android.os.Looper;
+import android.os.Handler;
 import android.telecom.Call;
 import android.telecom.CallAudioState;
 import android.telecom.InCallService;
@@ -81,6 +84,20 @@ public class CallService extends InCallService {
         }
     }
 
+    private static long nextKey;
+
+    /** کلید وسط تماس سیم‌کارت؛ کلیدهای پشت سر هم روی هم نمی‌افتند */
+    private static synchronized boolean key(final Call c, final char k) {
+        if (c == null || c.getState() != Call.STATE_ACTIVE) return false;
+        Handler h = new Handler(Looper.getMainLooper());
+        long now = SystemClock.uptimeMillis(), at = Math.max(now, nextKey);
+        if (at - now > 10000) return false;
+        nextKey = at + 260;
+        h.postAtTime(new Runnable() { @Override public void run() { try { c.playDtmfTone(k); } catch (Exception ignored) { } } }, at);
+        h.postAtTime(new Runnable() { @Override public void run() { try { c.stopDtmfTone(); } catch (Exception ignored) { } } }, at + 160);
+        return true;
+    }
+
     static boolean control(String action) {
         CallService s = self;
         if (s == null) return false;
@@ -93,6 +110,7 @@ public class CallService extends InCallService {
             if ("answer".equals(action)) { if (c != null && c.getState() == Call.STATE_RINGING) c.answer(0); return true; }
             if ("mute".equals(action)) { s.setMuted(true); return true; }
             if ("unmute".equals(action)) { s.setMuted(false); return true; }
+            if (action.startsWith("dtmf:")) return action.matches("dtmf:[0-9*#]") && key(c, action.charAt(5));
             int route = "speaker".equals(action) ? CallAudioState.ROUTE_SPEAKER
                     : "bluetooth".equals(action) ? CallAudioState.ROUTE_BLUETOOTH
                     : "wired".equals(action) ? CallAudioState.ROUTE_WIRED_HEADSET : CallAudioState.ROUTE_EARPIECE;

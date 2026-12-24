@@ -226,7 +226,8 @@ class Gateway:
 
     # ---- remote calls: the client asks the gateway phone to dial and to steer its audio
 
-    CTL = ("speaker", "earpiece", "bluetooth", "wired", "mute", "unmute", "hangup", "answer")
+    CTL = ("speaker", "earpiece", "bluetooth", "wired", "mute", "unmute", "hangup", "answer") + tuple("dtmf:" + k for k in "0123456789*#")
+    XFER_RE = re.compile(r"transfer:(2\d\d|back)", re.ASCII)
 
     def _bump(self, dev, **cols):
         cols.setdefault("updated", time.time())
@@ -247,10 +248,10 @@ class Gateway:
 
     def call_ctl(self, b):
         dev, action = _ident(b.get("device"), "device"), str(b.get("action") or "")
-        if action not in self.CTL:
+        if action not in self.CTL and not self.XFER_RE.fullmatch(action):
             raise ValueError("bad action")
         row = self.db.execute("SELECT ctl FROM calls WHERE device=?", (dev,)).fetchone()
-        ctl = (json.loads(row[0]) if row and row[0] else [])[-7:] + [action]
+        ctl = (json.loads(row[0]) if row and row[0] else [])[-31:] + [action]
         self._bump(dev, ctl=json.dumps(ctl))
         return {"ok": True}
 

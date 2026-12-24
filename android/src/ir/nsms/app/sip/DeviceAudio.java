@@ -57,6 +57,9 @@ public final class DeviceAudio implements AudioIo {
     }
 
     @Override
+    public boolean key(char k) { return false; }
+
+    @Override
     public void write(short[] pcm, int len) {
         AudioTrack t = trk;
         if (t == null) return;

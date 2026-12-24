@@ -19,6 +19,8 @@ const ICON = {
   phone: '<svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>',
   device: '<svg viewBox="0 0 24 24"><path d="M5 2h14a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v12h14V5zm7 13.3a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>',
   mic: '<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.900V21h2v-3.100A7 7 0 0 0 19 11z"/></svg>',
+  transfer: '<svg viewBox="0 0 24 24"><path d="M14 4l7 6.500-7 6.500v-4c-5 0-8.500 1.600-11 5 1-5 4-9.500 11-10.500z"/></svg>',
+  keypad: '<svg viewBox="0 0 24 24"><path d="M4 3h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 9h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4zM4 15h4v4H4zm6 0h4v4h-4zm6 0h4v4h-4z"/></svg>',
   speaker: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4zM14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600z"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5z"/></svg>',
 };
@@ -45,6 +47,7 @@ const state = (() => {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* ignore */ }
   if (!s || !s.threads) s = { threads: {}, names: {} };
+  s.intl = s.intl || {};       // کلیدهایی که شماره‌شان با + است
   // پیش‌فرض‌های نسخه شخصی (assets/config.js که build.sh از روی NSMS_SVC_KEY و ... می‌سازد؛ در مخزن نیست)
   const D = window.NSMS_DEFAULTS || {};
   s.settings = Object.assign({ defaultLine: '',
@@ -94,6 +97,18 @@ function normPhone(raw) {
   if (/^98\d{10}$/.test(p)) p = '0' + p.slice(2);
   else if (/^9\d{9}$/.test(p)) p = '0' + p;
   return /^09\d{9}$/.test(p) ? p : null;
+}
+/** کلید + ندارد؛ این شکلِ قابل شماره‌گیری را برمی‌گرداند. کلیدهایی که با + دیده شده‌اند در state.intl می‌مانند */
+function dialForm(n) {
+  const k = String(n || '');
+  if (!/^\d+$/.test(k) || isMobile(k)) return k;
+  if (state.intl[k]) return '+' + k;
+  return /^98\d{10}$/.test(k) ? '0' + k.slice(2) : k;
+}
+/** شماره‌ای که با + نوشته شده و موبایل ایران نیست */
+function seePlus(addr) {
+  const d = toEnDigits(addr).replace(/[\s\-()]/g, '');
+  if (/^\+\d{7,15}$/.test(d) && !normPhone(d)) state.intl[d.slice(1)] = 1;
 }
 /** کلید گفتگو: موبایل استاندارد، یا رقم‌ها (سرشماره/ثابت)، یا نام فرستنده */
 function keyOf(addr) {
@@ -326,6 +341,7 @@ async function loadSms() {
   const one = sims.length === 1 ? sims[0] : null;
   for (const m of r.list || []) {
     const key = keyOf(m.addr);
+    seePlus(m.addr);
     if (!key) continue;
     let line = 'sim:' + m.sub;
     if (!simOf(line)) line = one ? 'sim:' + one.subId : (sims.find((s) => s.slot === m.slot) ? 'sim:' + sims.find((s) => s.slot === m.slot).subId : 'sim:' + m.sub);
@@ -395,7 +411,7 @@ async function apiSend(phone, m) {
 async function simSend(line, dest, text) {
   const s = simOf(line);
   if (!native || !s) return { ok: false, code: 0, message: 'سیم‌کارت در دسترس نیست' };
-  const r = await callNative('sendSim', s.subId, dest, text);
+  const r = await callNative('sendSim', s.subId, dialForm(dest), text);
   if (r.ok) return { ok: true };
   return { ok: false, code: r.code, message: SIM_CODES[r.code] || r.error || 'ارسال با سیم‌کارت ناموفق بود' };
 }
@@ -422,7 +438,7 @@ async function gwSend(m) {
   const g = gwOf(m.line);
   // شناسه ثابت هر تلاش: میزبان شناسه تکراری را دوباره ارسال نمی‌کند
   if (!m.jid) { m.jid = 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); save(true); }
-  const r = await callNative('linkCall', 'send', JSON.stringify({ id: m.jid, device: g.id, sub: g.sub, dest: m.key, text: m.text }));
+  const r = await callNative('linkCall', 'send', JSON.stringify({ id: m.jid, device: g.id, sub: g.sub, dest: dialForm(m.key), text: m.text }));
   if (r.ok) return { ok: true };
   return { ok: false, code: r.code || 0, message: SIM_CODES[r.code] || 'ارسال با گوشی دیگر ناموفق بود' };
 }
@@ -458,6 +474,7 @@ async function fetchLink(manual) {
         for (const m of r.messages) {
           const id = `g${d.id}_${m.mid}`, key = keyOf(m.addr);
           if (!key || have.has(id)) continue;
+          seePlus(m.addr);
           const sub = (d.sims || []).some((s) => s.subId === m.sub) || !(d.sims || []).length ? m.sub : d.sims[0].subId;
           fresh.push({ id, gw: true, key, text: m.body || '', ts: m.ts, dir: m.type === 1 ? 'in' : 'out',
             line: `gw:${d.id}:${sub}`, status: m.type === 5 ? 'failed' : 'sent', error: m.type === 5 ? 'ارسال نشد' : '' });
@@ -772,12 +789,13 @@ function askCallLine(number) {
 async function startCall(number, line) {
   number = toEnDigits(String(number || ''));
   line = line || callableLine(number);
+  number = dialForm(number);
   if (!line || !isDialable(number)) { snack('شمارهٔ معتبر یا خطی برای تماس نیست'); return; }
   if (isSip(line)) {
     if (line !== 'sip' && !sipOut(line)) line = 'sip';
     const m = await callNative('requestMic');
     if (!m.granted) { snack('برای تماس SIP اجازهٔ میکروفون لازم است'); return; }
-    const r = await callNative('sipCall', number.replace(/^\+/, '00'), line === 'sip' || /^2\d\d$/.test(number) ? '' : line.slice(4));
+    const r = await callNative('sipCall', number, line === 'sip' || /^2\d\d$/.test(number) ? '' : line.slice(4));
     if (!r.ok) snack('خط SIP آماده نیست');
     return;   // وضعیت تماس را __nsms.sip می‌فرستد
   }
@@ -814,6 +832,23 @@ async function pollCall() {
   if (call.state) call.timer = setTimeout(pollCall, 1500);
   else call = null;
 }
+// کلید وسط تماس (منوی صوتی)؛ یکی‌یکی فرستاده می‌شود تا ترتیب به هم نخورد
+let keyQueue = Promise.resolve();
+function sendKey(k) {
+  const c = call;
+  if (!c) return;
+  c.keys = ((c.keys || '') + k).slice(-40);
+  const el = $('#call-keys');
+  if (el) el.textContent = toFaDigits(c.keys.slice(-16));
+  keyQueue = keyQueue.then(async () => {
+    if (call !== c) return;
+    let r = {};
+    try { r = await callCtl(c, 'dtmf:' + k); } catch (e) {}
+    if (r && (r.ok === false || r.error)) snack(c.state && c.state.control === false ? 'برای زدن کلید، nsms باید روی گوشی سیم‌کارت‌دار «برنامه تلفن پیش‌فرض» باشد' : 'کلید فرستاده نشد');
+  });
+}
+const callCtl = (c, action) => (c.sip ? callNative('sipControl', action) : c.local ? callNative('callControl', action)
+  : callNative('linkCall', 'call_ctl', JSON.stringify({ device: c.dev, action })));
 async function sendCallCtl(action) {
   if (!call) return;
   const c = call;
@@ -821,11 +856,28 @@ async function sendCallCtl(action) {
     const m = await callNative('requestMic');
     if (!m.granted) snack('بدون اجازهٔ میکروفون، طرف مقابل صدای شما را نمی‌شنود');
   }
-  const send = () => (c.sip ? callNative('sipControl', action) : c.local ? callNative('callControl', action)
-    : callNative('linkCall', 'call_ctl', JSON.stringify({ device: c.dev, action })));
+  const send = () => callCtl(c, action);
   if (action === 'hangup') { call = null; renderCall(); try { await send(); } catch (e) {} return; }
   try { await send(); } catch (e) {}
   setTimeout(pollCall, 250);
+}
+
+// دادن تماس جاری به یکی از داخلی‌ها
+async function askTransfer() {
+  const c = call;
+  if (!c) return;
+  await Promise.race([loadDir(), new Promise((r) => setTimeout(r, 1500))]);
+  if (call !== c || !c.state) return;
+  const l = sipDir.filter((x) => !x.me && x.ext !== c.state.number).sort((a, b) => b.online - a.online);
+  if (!l.length) { snack('داخلی دیگری نیست'); return; }
+  sheet({ title: 'انتقال تماس به…', text: c.sip ? 'تماس همین حالا داده می‌شود و اگر کسی جواب ندهد برمی‌گردد.' : 'تا جواب ندهد تماس پیش شما می‌ماند.',
+    actions: l.map((x) => ({ html: esc(x.label || x.name), sub: `داخلی ${toFaDigits(x.ext)} · ${x.online ? 'وصل' : 'آفلاین'}`, disabled: !x.online, run: async () => {
+      if (call !== c) return;
+      let r = {};
+      try { r = await callCtl(c, 'transfer:' + x.ext); } catch (e) {}
+      if (!r || !r.ok) snack('انتقال انجام نشد');
+      setTimeout(pollCall, 300);
+    } })) });
 }
 
 // ---------------------------------------------------------------- SIP
@@ -863,7 +915,7 @@ async function saveGw(o) {
   window.__nsms.sip(await callNative('sipConfig', JSON.stringify({ enabled: !!sip.enabled, host: sip.host, port: sip.port, tls: !!sip.tls, user: sip.user, pass: '', ...o })));
 }
 const SIP_ERR = { auth: 'نام کاربری یا رمز اشتباه است', timeout: 'سرور پاسخ نداد', network: 'اتصال به سرور برقرار نشد؛ اینترنت، نشانی و پورت را ببینید', cert: 'گواهی سرور پذیرفته نشد؛ نام دامنه را وارد کنید، نه IP', service: 'اندروید اجازهٔ اجرا در پس‌زمینه نداد' };
-const SIP_END = { 403: 'این کاربر اجازه تماس بیرونی ندارد', 502: 'گوشی خروجی وصل نیست', 503: 'گوشی خروجی نتوانست تماس بگیرد', 404: 'این شماره در دسترس نیست', 486: 'طرف مقابل مشغول است یا تماس را رد کرد', 603: 'تماس رد شد', 480: 'پاسخ نداد', 408: 'پاسخ نداد', timeout: 'سرور پاسخ نداد', offline: 'خط SIP وصل نیست' };
+const SIP_END = { 403: 'این کاربر اجازه تماس بیرونی ندارد', 502: 'گوشی خروجی وصل نیست', 503: 'گوشی خروجی نتوانست تماس بگیرد', 404: 'این شماره در دسترس نیست', 486: 'طرف مقابل مشغول است یا تماس را رد کرد', 603: 'تماس رد شد', 480: 'پاسخ نداد', 408: 'پاسخ نداد', timeout: 'سرور پاسخ نداد', offline: 'خط SIP وصل نیست', transfer: 'انتقال انجام نشد' };
 function sipStatus() {
   if (!sip.enabled) return 'خاموش';
   if (!sip.host || !sip.user || !sip.hasPass) return 'آدرس، نام کاربری و رمز را وارد کنید';
@@ -999,13 +1051,18 @@ function renderCall() {
   if (s.state === 'active' && s.control !== false && !call.since) call.since = Date.now();
   el.hidden = false;
   callStatusBar(!call.min);
-  const sig = JSON.stringify([call.name, call.min, s]);
+  const sig = JSON.stringify([call.name, call.min, call.pad, s]);
   if (sig === callSig) return;   // فقط وقتی چیزی عوض شد دوباره بساز تا دکمه زیر انگشت ناپدید نشود
   callSig = sig;
   const num = s.number || '', key = keyOf(num), name = sipName(num) || state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num);
   const status = call.since ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
   const hang = `<button class="cbtn cbtn--end" data-a="hangup" type="button" aria-label="قطع">${ICON.phone}</button>`;
-  el.className = call.min ? 'call call--min' : 'call';
+  // sipXfer: «transfer:» در راه، با کد یعنی سرور نپذیرفت
+  const x = s.xfer || (s.sipXfer === 'transfer:' ? {} : null), xName = x && x.to ? sipName(x.to) || `داخلی ${toFaDigits(x.to)}` : '';
+  if (/^transfer:\d/.test(s.sipXfer || '') && call.xferErr !== s.sipXfer) snack('انتقال انجام نشد');
+  call.xferErr = s.sipXfer;
+  const pad = !!call.pad && !s.incoming && !x;
+  el.className = call.min ? 'call call--min' : pad ? 'call call--pad' : 'call';
   if (call.min) {
     el.innerHTML = `<button class="call__open" data-min="0" type="button"><b>${esc(name)}</b><small>${status}</small></button>
       ${s.incoming ? `<button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>` : ''}${hang}`;
@@ -1017,17 +1074,27 @@ function renderCall() {
       ${call.line ? `<span class="call__line">${lineName(call.line)}</span>` : ''}<span></span></div>
     <div class="call__who"><div class="call__ring">${avatarHtml(key)}</div><h1>${esc(name)}</h1>
       <p>${name === fmtPhone(num) ? '' : esc(fmtPhone(num))}</p><div class="call__state">${status}</div></div>
+    ${pad ? `<div class="call__keys" id="call-keys" dir="ltr" aria-live="polite">${toFaDigits((call.keys || '').slice(-16))}</div>
+      <div class="dial-pad" dir="ltr">${$('#dial-pad').innerHTML.replace(/data-d=/g, 'data-k=')}</div>` : ''}
     ${routes.length > 2 ? `<div class="call__routes">${routes.map((r) => `<button class="${s.route === r ? 'on' : ''}" data-r="${esc(r)}" type="button">${NAMES[r] || esc(r)}</button>`).join('')}</div>` : ''}
     ${call.gw ? `<div class="call__note">صدا و میکروفون این تماس روی «${esc(call.name)}» است</div>` : ''}
     ${s.control === false ? '<div class="call__note">برای بلوتوث و قطع مطمئن، nsms را روی گوشی سیم‌کارت‌دار «برنامه تلفن پیش‌فرض» کنید</div>' : ''}
-    ${s.incoming ? '' : `<div class="call__ctl"><div><button class="cbtn ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button" aria-label="بی‌صدا">${ICON.mic}</button>بی‌صدا</div>
-      <div><button class="cbtn ${spk ? 'on' : ''}" data-r="${spk ? 'earpiece' : 'speaker'}" type="button" aria-label="بلندگو">${ICON.speaker}</button>بلندگو</div></div>`}
+    ${x ? `<div class="call__xfer"><b>${!x.to ? 'در حال انتقال…' : x.state === 'active' ? `تماس با ${esc(xName)} است` : `در حال زنگ زدن به ${esc(xName)}…`}</b>
+      ${x.to ? `<p>${x.state === 'active' ? 'میکروفون این گوشی بسته است.' : 'تا جواب ندهد، خودتان صحبت کنید.'}</p><button type="button" data-a="transfer:back">${x.state === 'active' ? 'برگرداندن به این گوشی' : 'لغو انتقال'}</button>` : ''}</div>` : ''}
+    ${s.incoming || (x && (!x.to || x.state === 'active')) ? '' : `<div class="call__ctl"><div><button class="cbtn ${s.muted ? 'on' : ''}" data-a="${s.muted ? 'unmute' : 'mute'}" type="button" aria-label="بی‌صدا">${ICON.mic}</button>بی‌صدا</div>
+      <div><button class="cbtn ${pad ? 'on' : ''}" data-pad type="button" aria-label="صفحه‌کلید" aria-pressed="${pad}" ${s.state === 'active' ? '' : 'disabled'}>${ICON.keypad}</button>کلیدها</div>
+      <div><button class="cbtn ${spk ? 'on' : ''}" data-r="${spk ? 'earpiece' : 'speaker'}" type="button" aria-label="بلندگو">${ICON.speaker}</button>بلندگو</div>
+      ${s.canXfer && !x && sipDir.some((d) => !d.me) ? `<div><button class="cbtn" data-xfer type="button" aria-label="انتقال">${ICON.transfer}</button>انتقال</div>` : ''}</div>`}
     <div class="call__end"><div>${hang}${s.incoming ? 'رد' : 'پایان'}</div>${s.incoming ? `<div><button class="cbtn cbtn--ok" data-a="answer" type="button" aria-label="پاسخ">${ICON.phone}</button>پاسخ</div>` : ''}</div>`;
 }
 $('#call-bar').addEventListener('click', (e) => {
   const r = e.target.closest('[data-r]'), a = e.target.closest('[data-a]');
   const m = e.target.closest('[data-min]');
-  if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
+  const k = e.target.closest('[data-k]');
+  if (k) sendKey(k.dataset.k);
+  else if (e.target.closest('[data-xfer]')) askTransfer();
+  else if (e.target.closest('[data-pad]')) { if (call) { call.pad = !call.pad; renderCall(); } }
+  else if (r) sendCallCtl(r.dataset.r); else if (a) sendCallCtl(a.dataset.a);
   else if (m && call) { call.min = m.dataset.min === '1'; renderCall(); }
 });
 $('#th-call').addEventListener('click', () => askCallLine(current));
@@ -1543,6 +1610,7 @@ async function loadContacts(ask, silent) {
   contacts = [];
   for (const c of r.list || []) {
     const k = keyOf(c.phone);
+    seePlus(c.phone);
     if (!k || !/^\d+$/.test(k) || seen.has(k)) continue;
     seen.add(k);
     const name = (c.name || '').trim();
@@ -1596,10 +1664,11 @@ function updateNew() {
 }
 $('#to').addEventListener('input', updateNew);
 $('#to').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { const p = newTarget(); if (p) replace('thread', { phone: p }); }
+  if (e.key === 'Enter') { const p = newTarget(); seePlus($('#to').value); if (p) replace('thread', { phone: p }); }
 });
 $('#to-direct').addEventListener('click', () => {
   const p = newTarget();
+  seePlus($('#to').value);
   if (p) replace('thread', { phone: p });
 });
 

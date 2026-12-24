@@ -12,5 +12,7 @@ public interface AudioIo {
     /** خواندن مسدودکننده؛ تعداد نمونه، یا <= 0 اگر صدایی در دسترس نیست */
     int read(short[] pcm, int off, int len);
     void write(short[] pcm, int len);
+    /** کلیدی که طرف مقابل زد؛ false یعنی صدای کلید مثل بقیه صدا پخش شود */
+    boolean key(char k);
     void close();
 }

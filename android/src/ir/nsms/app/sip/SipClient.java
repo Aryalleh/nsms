@@ -131,6 +131,30 @@ public final class SipClient {
     }
     private int rejectCode = 486;
 
+    public void key(final char k) {
+        post(new Runnable() { @Override public void run() { if (cur != null && cur.rtp != null) cur.rtp.key(k); } });
+    }
+
+    /** تماس جاری به داخلی دیگری داده شود (REFER)؛ نتیجه با onCall و info «transfer:کد» می‌آید، و سرور خودش تماس ما را تمام می‌کند */
+    public void transfer(final String ext) {
+        post(new Runnable() {
+            @Override
+            public void run() {
+                if (cur == null || !"active".equals(cur.state) || !ext.matches("[0-9]{2,5}")) return;
+                Req r = dialogReq(cur, "REFER");
+                r.extra = contact() + "Refer-To: <sip:" + ext + "@" + host + ">\r\nReferred-By: <sip:" + user + "@" + host + ">\r\n";
+                listener.onCall("active", cur.number, cur.incoming, "transfer:");
+                send(r);
+            }
+        });
+    }
+
+    private void onReferFinal(final Call c, int code) {
+        if (c != cur) return;
+        if (code >= 300) { listener.onCall("active", c.number, c.incoming, "transfer:" + code); return; }
+        later(4000, new Runnable() { @Override public void run() { if (c == cur) hangupNow(); } });      // اگر سرور BYE نفرستاد
+    }
+
     public void setMuted(final boolean m) {
         post(new Runnable() {
             @Override
@@ -338,6 +362,7 @@ public final class SipClient {
     private void onTimeout(Req r) {
         if ("REGISTER".equals(r.method)) regFailed("timeout");
         else if ("INVITE".equals(r.method)) finish(r.call, "timeout");
+        else if ("REFER".equals(r.method)) onReferFinal(r.call, 408);
     }
 
     private void onResponse(Msg m) {
@@ -373,6 +398,7 @@ public final class SipClient {
         }
         if ("REGISTER".equals(method)) onRegisterFinal(r, m);
         else if ("INVITE".equals(method)) onInviteFinal(r, m);
+        else if ("REFER".equals(method)) onReferFinal(r.call, m.code);
     }
 
     // ---------------------------------------------------------------- REGISTER
@@ -437,7 +463,7 @@ public final class SipClient {
     private static final class Call {
         String id, number, local, remote, target, state = "dialing", ackWire, lastResponse;
         boolean incoming, cancelled, muted, acked;
-        int cseq = 1, port, payload = -1;
+        int cseq = 1, port, payload = -1, events = -1;
         InetAddress ip;
         Req invite;
         Msg offer;
@@ -464,7 +490,7 @@ public final class SipClient {
         calls.put(c.id, c);
         Req r = dialogReq(c, "INVITE");
         r.extra = contact() + ALLOW + "Content-Type: application/sdp\r\n";
-        r.body = sdp(c, "0 8");
+        r.body = sdp(c, "0 8 101");
         c.invite = r;
         listener.onCall("dialing", number, false, "");
         send(r);
@@ -521,6 +547,7 @@ public final class SipClient {
         c.state = "active";
         c.rtp = new RtpSession(c.rtpSock, audio.create());
         c.rtp.setRemote(c.ip, c.port, c.payload);
+        c.rtp.setEvents(c.events);
         c.rtp.setCrypto(c.in, c.out);
         c.rtp.setMuted(c.muted);
         c.rtp.start();
@@ -530,7 +557,7 @@ public final class SipClient {
     private void answerNow() {
         final Call c = cur;
         if (c == null || !c.incoming || !"ringing".equals(c.state)) return;
-        c.lastResponse = response(c.offer, 200, "OK", c.local, contact() + ALLOW + "Content-Type: application/sdp\r\n", sdp(c, String.valueOf(c.payload)));
+        c.lastResponse = response(c.offer, 200, "OK", c.local, contact() + ALLOW + "Content-Type: application/sdp\r\n", sdp(c, c.payload + (c.events < 0 ? "" : " " + c.events)));
         transmit(c.lastResponse);
         activate(c);
         repeatFinal(c, true, 500, 0);
@@ -596,6 +623,9 @@ public final class SipClient {
                     finish(c, "missed");
                 }
                 break;
+            case "NOTIFY":      // پیشرفت انتقال
+                transmit(response(m, c == null ? 481 : 200, c == null ? "Call Does Not Exist" : "OK", null, "", ""));
+                break;
             case "OPTIONS": transmit(response(m, 200, "OK", null, ALLOW, "")); break;
             default: transmit(response(m, 405, "Method Not Allowed", null, ALLOW, ""));
         }
@@ -607,9 +637,10 @@ public final class SipClient {
             if (c != cur || !"active".equals(c.state)) { transmit(response(m, 481, "Call Does Not Exist", null, "", "")); return; }
             if (!m.body.isEmpty() && !parseSdp(c, m.body)) { transmit(response(m, 488, "Not Acceptable Here", null, "", "")); return; }
             c.rtp.setRemote(c.ip, c.port, c.payload);
+            c.rtp.setEvents(c.events);
             c.rtp.setCrypto(c.in, c.out);
             c.offer = m;
-            c.lastResponse = response(m, 200, "OK", null, contact() + "Content-Type: application/sdp\r\n", sdp(c, String.valueOf(c.payload)));
+            c.lastResponse = response(m, 200, "OK", null, contact() + "Content-Type: application/sdp\r\n", sdp(c, c.payload + (c.events < 0 ? "" : " " + c.events)));
             transmit(c.lastResponse);
             return;
         }
@@ -656,7 +687,8 @@ public final class SipClient {
         StringBuilder b = new StringBuilder("v=0\r\no=- " + id + " " + id + " IN IP4 " + localIp + "\r\ns=nsms\r\nc=IN IP4 " + localIp
                 + "\r\nt=0 0\r\nm=audio " + c.rtpSock.getLocalPort() + " " + c.profile + " " + formats + "\r\n");
         if (tls) b.append("a=crypto:").append(c.cryptoTag).append(" " + Srtp.SUITE + " inline:").append(b64(c.myKey)).append("\r\n");
-        for (String f : formats.split(" ")) b.append("0".equals(f) ? "a=rtpmap:0 PCMU/8000\r\n" : "a=rtpmap:8 PCMA/8000\r\n");
+        for (String f : formats.split(" ")) b.append("0".equals(f) ? "a=rtpmap:0 PCMU/8000\r\n" : "8".equals(f) ? "a=rtpmap:8 PCMA/8000\r\n"
+                : "a=rtpmap:" + f + " telephone-event/8000\r\na=fmtp:" + f + " 0-16\r\n");
         return b.append("a=ptime:20\r\na=sendrecv\r\n").toString();
     }
 
@@ -712,6 +744,9 @@ public final class SipClient {
         // نشانی بخش صدا بر نشانی کل نشست مقدم است
         Matcher ip = Pattern.compile("(?m)^c=IN IP4 ([0-9.]+)").matcher(s);
         if (!ip.find(m.end()) && !ip.find(0)) return false;
+        String list = " " + m.group(3).trim().replaceAll(" +", " ") + " ";
+        Matcher t = Pattern.compile("(?mi)^a=rtpmap:(\\d{2,3}) telephone-event/8000").matcher(s);
+        c.events = t.find() && list.contains(" " + t.group(1) + " ") && Integer.parseInt(t.group(1)) < 128 ? Integer.parseInt(t.group(1)) : -1;
         for (String f : m.group(3).trim().split(" +")) {
             if (!"0".equals(f) && !"8".equals(f)) continue;
             try { c.ip = InetAddress.getByName(ip.group(1)); } catch (Exception e) { return false; }

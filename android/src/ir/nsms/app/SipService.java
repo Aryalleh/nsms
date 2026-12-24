@@ -46,6 +46,8 @@ public class SipService extends Service {
     private static volatile String callState = "", callNumber = "", callEnd = "";
     private static volatile boolean callIncoming, callMuted;
     private static volatile int endSeq;
+    /** نتیجه انتقال همین تماس SIP: «transfer:» یعنی در راه، با کد یعنی رد شد */
+    private static volatile String xfer = "";
 
     private SipClient client;
     private String sig = "";
@@ -151,7 +153,7 @@ public class SipService extends Service {
             JSONObject o = new JSONObject().put("active", !callState.isEmpty()).put("endSeq", endSeq).put("end", callEnd);
             if (callState.isEmpty()) return o;
             AudioManager am = (AudioManager) c.getSystemService(AUDIO_SERVICE);
-            return o.put("bridge", self != null && self.bridge != null).put("state", callState).put("number", callNumber).put("muted", callMuted)
+            return o.put("bridge", self != null && self.bridge != null).put("state", callState).put("number", callNumber).put("muted", callMuted).put("canXfer", "active".equals(callState)).put("sipXfer", xfer)
                     .put("incoming", callIncoming && "ringing".equals(callState))
                     .put("route", DeviceAudio.route(am)).put("routes", new JSONArray(DeviceAudio.routes(am)));
         } catch (JSONException e) { return new JSONObject(); }
@@ -173,6 +175,14 @@ public class SipService extends Service {
         if (s == null || s.client == null || callState.isEmpty()) return false;
         if ("hangup".equals(action)) s.client.hangup();
         else if ("answer".equals(action)) { s.foreground(true); s.client.answer(); }
+        else if (action.matches("dtmf:[0-9*#]")) {
+            if (!"active".equals(callState)) return false;
+            s.client.key(action.charAt(5));
+        }
+        else if (action.matches("transfer:2[0-9]{2}")) {
+            if (!"active".equals(callState) || s.bridge != null) return false;
+            s.client.transfer(action.substring(9));
+        }
         else if ("mute".equals(action) || "unmute".equals(action)) { callMuted = "mute".equals(action); s.client.setMuted(callMuted); changed(); }
         else {
             boolean ok = DeviceAudio.setRoute((AudioManager) s.getSystemService(AUDIO_SERVICE), action);
@@ -183,7 +193,7 @@ public class SipService extends Service {
         return true;
     }
 
-    private static void changed() { Runnable r = onChange; if (r != null) r.run(); }
+    private static void changed() { Telephony.REV.incrementAndGet(); Runnable r = onChange; if (r != null) r.run(); }
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -269,7 +279,8 @@ public class SipService extends Service {
                 public void run() {
                     if (client == null || client != owner) return;
                     if ("ended".equals(s)) { endCall(info); return; }
-                    if (callState.isEmpty()) callMuted = false;
+                    if (callState.isEmpty()) { callMuted = false; xfer = ""; }
+                    if (info.startsWith("transfer:")) { xfer = info; changed(); return; }
                     callState = s; callIncoming = incoming;
                     if (bridge == null) callNumber = incoming ? number : number.replaceFirst("(?<=[0-9])\\*[a-z].*", "");    // خط انتخابی جزو شماره نیست
                     if (incoming && "ringing".equals(s)) { if (!bridge(owner)) ring(); }
@@ -327,9 +338,14 @@ public class SipService extends Service {
         if (s == null || s.client == null || s.bridge != null || !callState.isEmpty() || !"registered".equals(reg)) return;
         SharedPreferences p = prefs(s);
         if (!p.getBoolean("gateway", false) || !p.getBoolean("gwIn", true)) return;
-        final SipClient cl = s.client;
         final SimBridge[] me = new SimBridge[1];
-        me[0] = s.bridge = new SimBridge(s, new SimBridge.Callback() {
+        me[0] = s.bridge = new SimBridge(s, s.simSide(s.client, me));
+        me[0].start();
+    }
+
+    /** تماس سیم به سمت کاربران VoIP می‌رود: زنگ ورودی یا انتقال تماس جاری */
+    private SimBridge.Callback simSide(final SipClient cl, final SimBridge[] me) {
+        return new SimBridge.Callback() {
             @Override
             public void answered() { }
             @Override
@@ -337,7 +353,7 @@ public class SipService extends Service {
                 MAIN.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (s.bridge != me[0] || s.client != cl) return;
+                        if (bridge != me[0] || client != cl) return;
                         if (!callState.isEmpty()) { me[0].cancel(); return; }
                         callNumber = number.isEmpty() ? "شماره پنهان" : number;
                         cl.call(dest);
@@ -349,14 +365,59 @@ public class SipService extends Service {
                 MAIN.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (s.bridge != me[0]) return;
-                        if (callState.isEmpty()) { s.bridge = null; callNumber = ""; s.foreground(false); }
-                        else if (s.client == cl) cl.hangup();
+                        if (bridge != me[0]) return;
+                        if (client == cl) cl.hangup();
+                        if (!callState.isEmpty()) return;
+                        if (!me[0].give.isEmpty()) { callEnd = "transfer"; endSeq++; }
+                        bridge = null; callNumber = "";
+                        foreground(false);
+                        changed();
                     }
                 });
             }
+        };
+    }
+
+    // ---- انتقال تماس جاری سیم‌کارت این گوشی به یک داخلی
+
+    static boolean canGive() {
+        SipService s = self;
+        return s != null && s.client != null && s.bridge == null && callState.isEmpty() && "registered".equals(reg) && SimBridge.helper && prefs(s).getBoolean("gateway", false);
+    }
+
+    /** برای صفحه تماس سیم: null یا {to, state} */
+    static JSONObject given() {
+        SipService s = self;
+        SimBridge b = s == null ? null : s.bridge;
+        if (b == null || b.give.isEmpty()) return null;
+        try { return new JSONObject().put("to", b.give).put("state", callState.isEmpty() ? "dialing" : callState); } catch (JSONException e) { return null; }
+    }
+
+    /** action: «transfer:داخلی» یا «transfer:back»؛ از هر نخی */
+    static boolean give(final String action, final String number) {
+        final SipService s = self;
+        final String to = action.substring(9);
+        final boolean back = "back".equals(to);
+        if (s == null || !(back ? given() != null : to.matches("2[0-9]{2}") && canGive())) return false;
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                if (back) {
+                    SimBridge b = s.bridge;
+                    if (b == null || b.give.isEmpty()) return;
+                    b.back = true;
+                    b.cancel();
+                    if (s.client != null) s.client.hangup();
+                    return;
+                }
+                if (!canGive()) return;
+                SimBridge[] me = new SimBridge[1];
+                me[0] = s.bridge = new SimBridge(s, to, number.replaceAll("[^+0-9]", ""), s.simSide(s.client, me));
+                me[0].start();
+                changed();
+            }
         });
-        me[0].start();
+        return true;
     }
 
     private void endCall(String why) {

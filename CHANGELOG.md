@@ -2,6 +2,21 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.23 (2026-12-24, app and server; transfer not yet tried on a real SIM call)
+
+- Transfer: a running SIM call can be handed to an extension, on the SIM phone itself, from another linked phone, or from the VoIP user who took it. The extension sees the number of the outside caller
+- On the SIM phone the owner keeps talking until the extension answers, and can take the call back
+- A VoIP call that is handed on and not answered rings the first user again
+- Fixed: calls and SMS to contacts and conversations lost the "+" of foreign numbers and of +98 landlines; SIP calls keep the "+" instead of "00"
+- Messages and lists now show above the call screen
+
+## 4.22 (2026-12-24, app and server; not yet tried on a phone)
+
+- App: keypad during a call, for voice menus. Works in VoIP calls, in SIM calls on this phone and in SIM calls through another phone. For SIM calls, nsms must be the default phone app of the phone with the SIM
+- VoIP calls send keys as telephone-event (RFC 4733), or as tones if the other side does not support that
+- A gateway phone passes the keys of a VoIP user on to the SIM call
+- Server: the relay accepts key presses for calls through another phone
+
 ## 4.21 (2026-12-24, server only; not yet tried with a real Navatel login)
 
 - Panel: a personal Navatel number can be a SIP line. Enter the number and the code from the SMS; no SIP password is needed. New kind "نواتل با کد پیامکی"

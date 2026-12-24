@@ -540,11 +540,23 @@ html.dark .msg.out.line-sim2 .bubble { background: #4338ca; }
 .call__routes { display: flex; gap: 8px; margin-top: 4vh; padding: 10px; border-radius: 22px; background: rgba(255, 255, 255, .06); }
 .call__routes button { flex: 1; min-height: 46px; border-radius: 14px; font-size: 13px; font-weight: 500; background: rgba(255, 255, 255, .06); } .call__routes .on { background: #0f766e; }
 .call__note { margin-top: 14px; text-align: center; font-size: 12.5px; color: #a9b6c9; }
-.call__ctl, .call__end { display: flex; justify-content: center; gap: 48px; text-align: center; font-size: 12.5px; color: #cbd5e1; }
+.call__ctl, .call__end { display: flex; justify-content: center; gap: clamp(14px, 6.5vw, 40px); text-align: center; font-size: 12.5px; color: #cbd5e1; }
 .call__ctl { margin-top: auto; padding-top: 24px; } .call__end { margin-top: 4vh; } .call__ctl + .call__end { margin-top: 5vh; }
 .call__note + .call__end, .call__who + .call__end { margin-top: auto; }
 .cbtn { display: grid; place-items: center; width: 60px; height: 60px; margin: 0 auto 8px; border-radius: 50%; background: rgba(255, 255, 255, .12); color: #fff; } .cbtn:active { transform: scale(.94); }
 .cbtn.on { background: #fff; color: #0f172a; } .call__end .cbtn { width: 72px; height: 72px; }
+.cbtn:disabled { opacity: .4; }
+.call__xfer { margin: 18px auto 0; width: 100%; max-width: 360px; padding: 14px 16px; border-radius: 20px; text-align: center; background: rgba(255, 255, 255, .08); }
+.call__xfer p { margin: 4px 0 0; font-size: 13px; color: #a9b6c9; } .call__xfer button { margin-top: 12px; min-height: 44px; padding: 0 20px; border-radius: 22px; font-weight: 700; color: #0f172a; background: #5eead4; }
+.call__xfer + .call__end { margin-top: auto; }
+/* لیست و پیام باید روی صفحه تماس دیده شوند */
+.scrim { z-index: 41; } .sheet { z-index: 42; } .dialog { z-index: 43; } .snackbar { z-index: 45; }
+.call--pad .call__ring, .call--pad .call__who p, .call--pad .call__routes, .call--pad .call__note { display: none; }
+.call--pad .call__who { margin-top: 0; } .call--pad .call__who h1 { margin: 0; font-size: 20px; } .call--pad .call__state { margin-top: 2px; font-size: 14px; }
+.call__keys { min-height: 44px; line-height: 44px; margin-top: auto; text-align: center; font-size: 26px; font-weight: 700; letter-spacing: 3px; overflow: hidden; white-space: nowrap; }
+.call .dial-pad { width: 100%; max-width: 340px; margin: 6px auto 0; padding: 0 12px; }
+.call .dial-pad button { color: #fff; background: rgba(255, 255, 255, .1); border-color: transparent; } .call .dial-pad button:active { background: #0f766e; } .call .dial-pad small { color: #a9b6c9; }
+@media (max-height: 680px) { .call--pad .call__ctl { padding-top: 10px; } .call--pad .call__ctl + .call__end { margin-top: 8px; } .call--pad .call__end .cbtn { width: 60px; height: 60px; } .call--pad .call__keys { min-height: 32px; line-height: 32px; } }
 .cbtn--end { background: #e11d48; } .cbtn--end svg { transform: rotate(135deg); } .cbtn--ok { background: #059669; }
 .call--min { inset: auto 10px calc(var(--nav) + 10px); flex-direction: row; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 20px; background: #0f172a; box-shadow: var(--shadow-lg); }
 .call--min .cbtn { width: 46px; height: 46px; margin: 0; } .call__open { flex: 1; text-align: start; min-width: 0; } .call__open b, .call__open small { display: block; } .call__open small { color: #5eead4; }

@@ -39,12 +39,19 @@ final class SimBridge {
     private final Callback cb;
     private volatile boolean canceled, sipUp;
     final boolean inbound;
+    /** داخلی‌ای که تماس جاری سیم به آن داده می‌شود؛ خالی یعنی این انتقال نیست */
+    final String give;
+    /** صاحب گوشی تماس را پس گرفت: تماس سیم قطع نشود */
+    volatile boolean back;
     /** باز شدن یعنی تماس سیم‌کارت برقرار است و صدا می‌تواند شروع شود */
     private final java.util.concurrent.CountDownLatch live = new java.util.concurrent.CountDownLatch(1);
 
-    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; inbound = false; }
+    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; inbound = false; give = ""; }
 
-    SimBridge(Context c, Callback cb) { ctx = c.getApplicationContext(); number = ""; sub = -1; this.cb = cb; inbound = true; }
+    SimBridge(Context c, Callback cb) { ctx = c.getApplicationContext(); number = ""; sub = -1; this.cb = cb; inbound = true; give = ""; }
+
+    /** انتقال تماس جاری سیم به یک داخلی */
+    SimBridge(Context c, String ext, String number, Callback cb) { ctx = c.getApplicationContext(); this.number = number; sub = -1; this.cb = cb; inbound = true; give = ext; }
 
     static void check(final Context c) {
         new Thread(new Runnable() {
@@ -98,7 +105,7 @@ final class SimBridge {
     void start() {
         new Thread(new Runnable() {
             @Override
-            public void run() { synchronized (BUSY) { if (inbound) runIn(); else SimBridge.this.run(); } }
+            public void run() { synchronized (BUSY) { if (!give.isEmpty()) runGive(); else if (inbound) runIn(); else SimBridge.this.run(); } }
         }, "sim-bridge").start();
     }
 
@@ -142,6 +149,32 @@ final class SimBridge {
         } finally {
             if (taken || canceled && asked != 0) hangup();      // شاید پاسخ هنوز در راه باشد
             cb.ended(code);
+            if (live.getCount() == 0) {
+                try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
+                saveReport(ctx);
+            }
+        }
+    }
+
+    /** تا داخلی جواب نداده تماس پیش صاحب گوشی می‌ماند؛ بعد از جواب، پایان هر سو پایان تماس است مگر اینکه پس گرفته شود */
+    private void runGive() {
+        boolean taken = false;
+        try {
+            if (canceled || state(ctx) != 1) return;
+            cb.ring("to" + give + "_" + (number.isEmpty() ? "0" : number), number);
+            int errors = 0;
+            while (!canceled) {
+                Thread.sleep(taken ? 700 : 250);
+                int st;
+                try { st = state(ctx); errors = 0; } catch (IOException e) { if (++errors > 3) return; continue; }
+                if (st == 0) { taken = false; return; }
+                if (st == 1 && sipUp && !taken && !canceled) { taken = true; live.countDown(); }
+            }
+        } catch (IOException e) { helper = false; SipService.notifyUi();
+        } catch (InterruptedException ignored) {
+        } finally {
+            if (taken && !back) hangup();
+            cb.ended(480);
             if (live.getCount() == 0) {
                 try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
                 saveReport(ctx);
@@ -230,6 +263,10 @@ final class SimBridge {
             for (int i = 0; i < want / 2; i++) pcm[off + i] = (short) ((rb[2 * i] & 0xFF) | (rb[2 * i + 1] << 8));
             return want / 2;
         }
+
+        /** اگر nsms برنامه تلفن این گوشی است، کلید را خود شبکه موبایل می‌فرستد که مطمئن‌تر از صداست */
+        @Override
+        public boolean key(char k) { return s != null && CallService.self != null && CallService.control("dtmf:" + k); }
 
         @Override
         public void write(short[] pcm, int len) {
