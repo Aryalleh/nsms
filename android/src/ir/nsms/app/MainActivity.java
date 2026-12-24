@@ -652,7 +652,12 @@ public class MainActivity extends Activity {
         public void callControl(final String action, final int id) {
             runOnUiThread(new Runnable() {
                 @Override
-                public void run() { resolve(id, "{\"ok\":" + Telephony.control(MainActivity.this, action) + "}"); }
+                public void run() {
+                    // گفتگوی سه‌نفره فقط از همین گوشی؛ گوشی‌های دیگر از Telephony.control می‌آیند و به آن راه ندارند
+                    boolean ok = action.startsWith("conf:") ? "active".equals(Telephony.simState(MainActivity.this).optString("state")) && SipService.conf(action.substring(5))
+                            : Telephony.control(MainActivity.this, action);
+                    resolve(id, "{\"ok\":" + ok + "}");
+                }
             });
         }
 

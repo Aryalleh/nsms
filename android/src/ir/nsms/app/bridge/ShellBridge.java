@@ -31,11 +31,12 @@ import java.security.SecureRandom;
  * کمک‌کننده پل سیم‌کارت. با کاربر shell (از راه adb، نگاه کنید به tools/bridge.sh) اجرا می‌شود، چون صدای تماس سیم‌کارت
  * به اپ معمولی داده نمی‌شود. فقط روی 127.0.0.1 گوش می‌دهد و توکن تصادفی‌اش را با broadcast محافظت‌شده به خود اپ می‌دهد.
  *
- * هر اتصال: «توکن\n» و بعد یکی از: state (بیشترین حالت تماس)، ring (سیم و شماره تماس ورودی)، answer، hangup، report، audio (سپس PCM16LE مونو ۸kHz در دو جهت).
+ * هر اتصال: «توکن\n» و بعد یکی از: state (بیشترین حالت تماس)، ring (سیم و شماره تماس ورودی)، answer، hangup، report، audio (سپس PCM16LE مونو ۸kHz در دو جهت)،
+ * audio conf (همان، ولی گفتگوی سه‌نفره: میکروفون صاحب گوشی باز می‌ماند و صدای نفر سوم برای خودش هم پخش می‌شود).
  */
 @TargetApi(31)
 public final class ShellBridge {
-    private static final int RATE = 16000, TYPE_TELEPHONY = 18, VOICE_DOWNLINK = 3;
+    private static final int RATE = 16000, TYPE_TELEPHONY = 18, VOICE_DOWNLINK = 3, VOICE_CALL = 4;
     private static byte[] token;
     private static Context ctx;
     private static volatile Socket audio;
@@ -96,8 +97,8 @@ public final class ShellBridge {
             out.write("ok\n".getBytes());
         } else if ("report".equals(cmd)) out.write((report.replace('\n', ' ') + "\n").getBytes("UTF-8"));
         else if (cmd.matches("install [0-9]{4,8}")) install(s, in, out, Integer.parseInt(cmd.substring(8)));
-        else if ("audio".equals(cmd)) {
-            try { audio(s, in, out); }
+        else if ("audio".equals(cmd) || "audio conf".equals(cmd)) {
+            try { audio(s, in, out, cmd.endsWith("conf")); }
             catch (Throwable e) { if (!report.startsWith("down=")) report = "err=" + root(e); throw new Exception(root(e)); }
         }
     }
@@ -175,23 +176,24 @@ public final class ShellBridge {
 
     // ---------------------------------------------------------------- audio
 
-    private static void audio(final Socket s, InputStream in, final OutputStream out) throws Exception {
+    private static void audio(final Socket s, InputStream in, final OutputStream out, boolean conf) throws Exception {
         Socket prev = audio;
         audio = s;
         if (prev != null) prev.close();
         s.setSoTimeout(0);
         s.setSendBufferSize(4096);
-        AudioTrack trk = null;
+        AudioTrack trk = null, own = null;
         AudioRecord rec = null;
         Thread th = null;
         boolean muted = false;
         final int[] peak = new int[2];
         report = "err=starting";
         try {
-            trk = track();
+            trk = track(true);
+            if (conf) own = track(false);
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             // هویت com.android.shell برای ضبط هم لازم است؛ وگرنه «android» با uid 2000 رد می‌شود
-            AudioRecord.Builder rb = new AudioRecord.Builder().setAudioSource(VOICE_DOWNLINK)
+            AudioRecord.Builder rb = new AudioRecord.Builder().setAudioSource(conf ? VOICE_CALL : VOICE_DOWNLINK)
                     .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
                             .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()).setBufferSizeInBytes(Math.max(min, 5120));
             AudioRecord.Builder.class.getMethod("setContext", Context.class).invoke(rb, ctx);
@@ -200,7 +202,8 @@ public final class ShellBridge {
             out.write("ok\n".getBytes());
             rec.startRecording();
             trk.play();
-            muted = mute(true);
+            if (own != null) { own.play(); own.write(new short[1280], 0, 1280, AudioTrack.WRITE_NON_BLOCKING); }
+            if (!conf) muted = mute(true);
             report = "down=0 up=0 mute=" + muted;
             trk.write(new short[1280], 0, 1280, AudioTrack.WRITE_NON_BLOCKING);     // ۸۰ms پیش‌بافر
             final AudioRecord r = rec;
@@ -238,15 +241,17 @@ public final class ShellBridge {
                     last = v;
                 }
                 trk.write(p, 0, p.length, AudioTrack.WRITE_NON_BLOCKING);
+                if (own != null) own.write(p, 0, p.length, AudioTrack.WRITE_NON_BLOCKING);
             }
         } finally {
             if (muted && audio == s) mute(false);
-            if (report.startsWith("down=")) { report = "down=" + peak[0] + " up=" + peak[1] + " mute=" + muted; System.out.println(report); }
+            if (report.startsWith("down=")) { report = "down=" + peak[0] + " up=" + peak[1] + " mute=" + muted + (conf ? " conf" : ""); System.out.println(report); }
             s.close();
             if (rec != null) { try { rec.stop(); } catch (Exception ignored) { } }
             if (th != null) th.join(1000);
             if (rec != null) rec.release();
             if (trk != null) trk.release();
+            if (own != null) own.release();
         }
     }
 
@@ -267,11 +272,11 @@ public final class ShellBridge {
         } catch (Throwable t) { System.out.println("mute: " + root(t)); return false; }
     }
 
-    /** مسیر ارسال به تماس در سامسونگ/کوالکام: برچسب VOICE_TX و خروجی TELEPHONY (روی S25 آزموده شد) */
-    private static AudioTrack track() throws Exception {
+    /** toCall: مسیر ارسال به تماس در سامسونگ/کوالکام، برچسب VOICE_TX و خروجی TELEPHONY (روی S25 آزموده شد)؛ وگرنه گوشی یا بلندگوی همین دستگاه */
+    private static AudioTrack track(boolean toCall) throws Exception {
         AudioAttributes.Builder ab = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH);
-        try { AudioAttributes.Builder.class.getMethod("semAddAudioTag", String.class).invoke(ab, "VOICE_TX"); }
+        if (toCall) try { AudioAttributes.Builder.class.getMethod("semAddAudioTag", String.class).invoke(ab, "VOICE_TX"); }
         catch (Throwable t) { System.out.println("no VOICE_TX: " + root(t)); }
         AudioTrack.Builder tb = new AudioTrack.Builder().setAudioAttributes(ab.build())
                 .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE)
@@ -279,6 +284,10 @@ public final class ShellBridge {
                 .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(5120);
         AudioTrack.Builder.class.getMethod("setContext", Context.class).invoke(tb, ctx);
         AudioTrack t = tb.build();
+        if (!toCall) {
+            if (t.getState() != AudioTrack.STATE_INITIALIZED) { t.release(); throw new IllegalStateException("no local output"); }
+            return t;
+        }
         boolean pinned = false;
         for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS))
             if (d.getType() == TYPE_TELEPHONY) pinned = t.setPreferredDevice(d);

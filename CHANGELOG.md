@@ -2,6 +2,10 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.28 (2026-12-24, app only)
+
+- Three-way call between a SIM call, the owner of the phone and somebody on SIP: "add call" in the call screen offers the extensions and any number over a SIP line. When the third person leaves, the SIM call goes on
+
 ## 4.27 (2026-12-24, app only)
 
 - The phone pages work like the phone app of Samsung phones: large titles that shrink while scrolling, rounded cards, tapping a call or contact opens its buttons in place, swiping right calls and swiping left writes a message, and letters at the side of the contacts

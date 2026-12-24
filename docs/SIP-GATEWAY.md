@@ -275,6 +275,16 @@ registration, `SimBridge` joins a SIP call to a SIM call, `SimCallReceiver` noti
 
 The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by an 80 ms gap; if the other side has no `telephone-event`, the tone goes into the sound. A gateway phone that receives a key plays it through the mobile network if nsms may control calls (`MANAGE_ONGOING_CALLS`, granted by the sound helper), else as a tone in the sound of the SIM call.
 
+### Three-way call (SIM call + owner + SIP)
+
+"Add call" on the SIM phone sends `conf:<extension>` or `conf:<number>*<line>`. The phone places a normal SIP call and, once it is answered, opens the helper with `audio conf`:
+
+- the SIP side gets `VOICE_CALL` (the caller and the owner's microphone); the microphone is not muted
+- the SIP person is played into the SIM call and on the phone's own earpiece or speaker
+- `transfer:back`, or the third person hanging up, ends only the SIP side; the end of the SIM call ends both
+- `conf:` is accepted only from the phone's own call screen, not from linked phones
+- it needs the helper, a registered SIP account and the gateway switch, like a transfer
+
 ### Transfer
 
 - **Running SIM call of a gateway phone:** the app calls `to<extension>_<number>` (only allowed in `from-gateway`), shows that number to the extension, and starts the sound bridge when the extension answers. Needs the gateway switch, the sound helper and a registered SIP account on that phone; without them the button is hidden. When either side hangs up the SIM call ends too, except with "برگرداندن به این گوشی".

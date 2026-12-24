@@ -41,17 +41,21 @@ final class SimBridge {
     final boolean inbound;
     /** داخلی‌ای که تماس جاری سیم به آن داده می‌شود؛ خالی یعنی این انتقال نیست */
     final String give;
+    /** گفتگوی سه‌نفره: give می‌تواند شماره بیرونی هم باشد، صاحب گوشی در تماس می‌ماند و رفتن نفر سوم تماس سیم را قطع نمی‌کند */
+    final boolean conf;
+    /** صدای گفتگوی سه‌نفره باز نشد */
+    private volatile boolean failed;
     /** صاحب گوشی تماس را پس گرفت: تماس سیم قطع نشود */
     volatile boolean back;
     /** باز شدن یعنی تماس سیم‌کارت برقرار است و صدا می‌تواند شروع شود */
     private final java.util.concurrent.CountDownLatch live = new java.util.concurrent.CountDownLatch(1);
 
-    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; inbound = false; give = ""; }
+    SimBridge(Context c, String number, int sub, Callback cb) { ctx = c.getApplicationContext(); this.number = number; this.sub = sub; this.cb = cb; inbound = false; give = ""; conf = false; }
 
-    SimBridge(Context c, Callback cb) { ctx = c.getApplicationContext(); number = ""; sub = -1; this.cb = cb; inbound = true; give = ""; }
+    SimBridge(Context c, Callback cb) { ctx = c.getApplicationContext(); number = ""; sub = -1; this.cb = cb; inbound = true; give = ""; conf = false; }
 
     /** انتقال تماس جاری سیم به یک داخلی */
-    SimBridge(Context c, String ext, String number, Callback cb) { ctx = c.getApplicationContext(); this.number = number; sub = -1; this.cb = cb; inbound = true; give = ext; }
+    SimBridge(Context c, String ext, String number, boolean conf, Callback cb) { ctx = c.getApplicationContext(); this.number = number; sub = -1; this.cb = cb; inbound = true; give = ext; this.conf = conf; }
 
     static void check(final Context c) {
         new Thread(new Runnable() {
@@ -174,9 +178,10 @@ final class SimBridge {
         boolean taken = false;
         try {
             if (canceled || state(ctx) != 1) return;
-            cb.ring("to" + give + "_" + (number.isEmpty() ? "0" : number), number);
+            if (conf) cb.ring(give, give.replaceFirst("\\*.*", ""));
+            else cb.ring("to" + give + "_" + (number.isEmpty() ? "0" : number), number);
             int errors = 0;
-            while (!canceled) {
+            while (!canceled && !failed) {
                 Thread.sleep(taken ? 700 : 250);
                 int st;
                 try { st = state(ctx); errors = 0; } catch (IOException e) { if (++errors > 3) return; continue; }
@@ -186,7 +191,7 @@ final class SimBridge {
         } catch (IOException e) { helper = false; SipService.notifyUi();
         } catch (InterruptedException ignored) {
         } finally {
-            if (taken && !back) hangup();
+            if (taken && !back && !conf) hangup();
             cb.ended(480);
             if (live.getCount() == 0) {
                 try { Thread.sleep(1200); } catch (InterruptedException ignored) { }
@@ -256,10 +261,12 @@ final class SimBridge {
         @Override
         public void open() throws Exception {
             if (!b.live.await(9, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("SIM call not up");
-            Socket k = SimBridge.open(c, "audio");
-            in = k.getInputStream();
-            String r = line(in);
-            if (!"ok".equals(r)) { k.close(); throw new IOException(r); }
+            Socket k = SimBridge.open(c, b.conf ? "audio conf" : "audio");
+            try {
+                in = k.getInputStream();
+                String r = line(in);
+                if (!"ok".equals(r)) throw new IOException(r);
+            } catch (IOException e) { b.failed = true; k.close(); throw e; }
             k.setSoTimeout(1000);
             k.setSendBufferSize(4096);
             out = k.getOutputStream();

@@ -71,7 +71,7 @@ final class Telephony {
         return s;
     }
 
-    private static JSONObject simState(Context c) {
+    static JSONObject simState(Context c) {
         try {
             if (CallService.self != null) {
                 JSONObject s = CallService.state();

@@ -644,3 +644,4 @@ body.call-page { background: #0f172a; } body.call-page .screen, body.call-page .
 .call .dial-pad button { height: clamp(44px, 8vh, 72px); }
 .call--pad .call__foot .call__ctl { gap: 6px 0; } .call--pad .cact .cbtn { width: 44px; height: 44px; margin-bottom: 2px; }
 @media (max-height: 700px) { .call .dial-pad button { height: 42px; } .call--pad .cact .cbtn { width: 36px; height: 36px; } .call--pad .call__foot { padding-top: 6px; } }
+@media (max-height: 700px) { .call__xfer { padding-block: 10px; } .call__xfer ~ .call__foot { padding-top: 8px; } .call__xfer ~ .call__foot .call__ctl { gap: 4px 0; padding: 8px; } .call__xfer ~ .call__foot .cact .cbtn { width: 42px; height: 42px; margin-bottom: 0; } .call__xfer ~ .call__foot .call__ctl + .call__end { margin-top: 10px; } }

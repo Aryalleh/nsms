@@ -394,7 +394,7 @@ public class SipService extends Service {
         SipService s = self;
         SimBridge b = s == null ? null : s.bridge;
         if (b == null || b.give.isEmpty()) return null;
-        try { return new JSONObject().put("to", b.give).put("state", callState.isEmpty() ? "dialing" : callState); } catch (JSONException e) { return null; }
+        try { return new JSONObject().put("to", b.give.replaceFirst("\\*.*", "")).put("conf", b.conf).put("state", callState.isEmpty() ? "dialing" : callState); } catch (JSONException e) { return null; }
     }
 
     /** action: «transfer:داخلی» یا «transfer:back»؛ از هر نخی */
@@ -416,7 +416,24 @@ public class SipService extends Service {
                 }
                 if (!canGive()) return;
                 SimBridge[] me = new SimBridge[1];
-                me[0] = s.bridge = new SimBridge(s, to, number.replaceAll("[^+0-9]", ""), s.simSide(s.client, me));
+                me[0] = s.bridge = new SimBridge(s, to, number.replaceAll("[^+0-9]", ""), false, s.simSide(s.client, me));
+                me[0].start();
+                changed();
+            }
+        });
+        return true;
+    }
+
+    /** گفتگوی سه‌نفره: یک داخلی یا «شماره*خط» به تماس جاری سیم اضافه شود؛ پایانش همان transfer:back است */
+    static boolean conf(final String to) {
+        final SipService s = self;
+        if (s == null || !to.matches("\\+?[0-9]{3,20}(\\*[a-z][a-z0-9_.-]{0,40})?") || !canGive()) return false;
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!canGive()) return;
+                SimBridge[] me = new SimBridge[1];
+                me[0] = s.bridge = new SimBridge(s, to, "", true, s.simSide(s.client, me));
                 me[0].start();
                 changed();
             }
