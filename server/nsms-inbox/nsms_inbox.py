@@ -48,6 +48,7 @@ from nsms_routes import Routes
 from nsms_navatel import Navatel
 from nsms_api import ApiLine
 from nsms_gateway import Gateway
+from nsms_sip import SipError
 
 PANEL = "https://cp.navatel.ir"
 UA = "Mozilla/5.0 (X11; Linux x86_64) nsms-inbox/1.0"
@@ -233,6 +234,8 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 return admin.api(self, path[len("/admin/api/"):])
             if path == "/sip/contacts" and admin and admin.sip:
                 return self._contacts()
+            if path == "/sip/room" and admin and admin.sip:
+                return self._room()
             if path not in ("/inbox", "/app/latest", "/app/apk") and not path.startswith(("/gw/", "/api/")):
                 return self._send(404, {"status": 404, "message": "not found"})
             auth = self.headers.get("authorization", "")
@@ -320,7 +323,34 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
                 return self._send(502, {"status": 502, "message": "SIP server unreachable"})
             if r is None:
                 return self._send(401, {"status": 401, "message": "invalid SIP login"})
-            self._send(200, {"contacts": r, "lines": lines})
+            self._send(200, {"contacts": r, "lines": lines, "room": True})
+
+        def _room(self):
+            """گفتگوی گروهی اپ: op یکی از list، add (to) و drop (id)؛ ورود با همان حساب SIP"""
+            try:
+                n = int(self.headers.get("content-length") or 0)
+                if n < 0 or n > 2000:
+                    raise ValueError("body too large")
+                b = json.loads(self.rfile.read(n) or b"{}")
+                ip = (self.headers.get("x-forwarded-for") or self.client_address[0]).split(",")[-1].strip()
+                sip, user, op = admin.sip, b.get("user"), b.get("op")
+                if op not in ("list", "add", "drop"):
+                    raise ValueError("bad op")
+                if not sip.login(user, b.get("pass"), ip):
+                    return self._send(401, {"status": 401, "message": "invalid SIP login"})
+                if op == "add":
+                    sip.room_add(user, b.get("to"))
+                elif op == "drop":
+                    sip.room_drop(user, b.get("id"))
+                guests = sip.room_list(user)
+            except SipError as e:
+                return self._send(409, {"status": 409, "message": str(e)})
+            except (ValueError, TypeError, AttributeError) as e:
+                return self._send(400, {"status": 400, "message": "bad request: %s" % e})
+            except Exception:
+                log.exception("sip room failed")
+                return self._send(502, {"status": 502, "message": "SIP server unreachable"})
+            self._send(200, {"guests": guests})
 
         def _gateway(self, op, kid):
             try:

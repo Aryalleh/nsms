@@ -181,21 +181,113 @@ class Sip:
         self._put("nsms-ext", ext, name)
         self._put("nsms-extof", name, ext)
 
-    def directory(self, user, password, ip=""):
-        """فهرست داخلی‌ها برای خود اپ، با همان نام کاربری و رمز SIP؛ None یعنی ورود رد شد"""
+    def login(self, user, password, ip=""):
+        """ورود اپ با همان نام کاربری و رمز SIP؛ بعد از چند رمز اشتباه از یک نشانی، ده دقیقه بسته می‌ماند"""
         now = time.time()
         with self.lock:
             self.fails = {k: [t for t in v if now - t < 600] for k, v in self.fails.items() if v and now - v[-1] < 600}
             if len(self.fails.get(ip, ())) >= 10:
-                return None
+                return False
         ok = isinstance(user, str) and isinstance(password, str) and NAME_RE.fullmatch(user) and user not in BASE
         real = self.password(user) if ok and self._db("nsms-user").get(user) != "trunk" else ""
         if not real or not hmac.compare_digest(real.encode(), password.encode()):
             with self.lock:
                 self.fails.setdefault(ip, []).append(now)
+            return False
+        return True
+
+    def directory(self, user, password, ip=""):
+        """فهرست داخلی‌ها برای خود اپ؛ None یعنی ورود رد شد"""
+        if not self.login(user, password, ip):
             return None
         return [{"ext": e["ext"], "name": e["name"], "label": e["label"], "online": e["registered"], "me": e["name"] == user}
                 for e in self.endpoints() if e["ext"] and e["kind"] != "trunk"]
+
+    # ---- گفتگوی گروهی: کاربر در اتاق خودش است (room*) و بقیه از این‌جا به آن صدا می‌شوند
+
+    ROOM_MAX = 8
+    GUEST_RE = re.compile(r"[0-9]{10}")
+
+    def _room(self, user):
+        """(کاربر در اتاقش هست؟، {id: نام کانال}، {id: وصل شده؟})"""
+        here, chans, up = False, {}, {}
+        for ln in self.ami.command("core show channels concise").splitlines():
+            f = ln.split("!")
+            if len(f) < 6:
+                continue
+            if re.fullmatch(r"PJSIP/%s-[0-9a-f]{8}" % re.escape(user), f[0]) and f[5] == "ConfBridge":
+                here = True
+            m = re.fullmatch(r"Local/([0-9]{10})@nsms-add-[0-9a-f]+;1", f[0])
+            if m:
+                chans[m.group(1)], up[m.group(1)] = f[0], f[5] == "ConfBridge"
+        return here, chans, up
+
+    def _guests(self, user):
+        return {i: v.split("/", 1)[1] for i, v in self._db("nsms-room").items() if v.split("/", 1)[0] == user and "/" in v}
+
+    def room_list(self, user):
+        _, chans, up = self._room(user)
+        return [{"id": i, "to": to.split("*")[0], "active": up[i]} for i, to in sorted(self._guests(user).items()) if i in chans]
+
+    def room_add(self, user, to):
+        to = str(to or "")
+        if not re.fullmatch(r"\+?[0-9]{3,20}(\*[a-z][a-z0-9_.-]{0,40})?", to):
+            raise SipError("شماره معتبر نیست")
+        with self.lock:
+            for n in range(5):                  # شاید اتاق همین حالا باز شده باشد
+                here, chans, _ = self._room(user)
+                if here:
+                    break
+                time.sleep(.4)
+            else:
+                raise SipError("گفتگوی گروهی باز نیست")
+            guests = self._guests(user)
+            for i in [i for i in guests if i not in chans]:
+                self._drop("nsms-room", i)
+                guests.pop(i)
+            if len(guests) >= self.ROOM_MAX:
+                raise SipError("بیشتر از %d نفر نمی‌شود" % self.ROOM_MAX)
+            if to.split("*")[0] in {v.split("*")[0] for v in guests.values()}:
+                raise SipError("این شماره در گفتگو هست")
+            if self._db("nsms-extof").get(user) == to:
+                raise SipError("این داخلی خودتان است")
+            i, taken = int(time.time()), self._db("nsms-room")       # به ترتیب افزوده شدن
+            while str(i) in taken:
+                i += 1
+            i = str(i)
+            self._put("nsms-room", i, user + "/" + to)
+            self.ami.command("channel originate Local/%s@nsms-add/n extension %s@nsms-guest" % (i, i))
+            for n in range(10):                 # originate زودتر از ساخته شدن کانال برمی‌گردد؛ بدون صبر، افزودن بعدی این ردیف را رفته می‌داند
+                if i in self._room(user)[1]:
+                    break
+                time.sleep(.1)
+        threading.Thread(target=self._room_watch, args=(user, i), daemon=True).start()
+        return i
+
+    def room_drop(self, user, i):
+        if not self.GUEST_RE.fullmatch(str(i or "")) or i not in self._guests(user):
+            raise SipError("این نفر در گفتگو نیست")
+        chan = self._room(user)[1].get(i)
+        if chan:
+            self.ami.command("channel request hangup " + chan)
+
+    def _room_watch(self, user, i):
+        """صاحب اتاق که رفت، زنگ این نفر هم قطع شود؛ در پایان ردیفش پاک می‌شود"""
+        away = gone = 0
+        while gone < 2:
+            time.sleep(2)
+            try:
+                here, chans, _ = self._room(user)
+                gone = 0 if i in chans else gone + 1
+                away = 0 if here else away + 1
+                if away >= 2 and i in chans:
+                    self.ami.command("channel request hangup " + chans[i])
+            except (SipError, OSError):
+                time.sleep(3)
+        try:
+            self._drop("nsms-room", i)
+        except (SipError, OSError):
+            pass        # با افزودن بعدی پاک می‌شود
 
     # ---- خواندن
 

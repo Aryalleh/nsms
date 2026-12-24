@@ -285,6 +285,10 @@ The app offers `telephone-event` next to G.711. A key lasts 160 ms, followed by 
 - `conf:` is accepted only from the phone's own call screen, not from linked phones
 - it needs the helper, a registered SIP account and the gateway switch, like a transfer
 
+### Group call
+
+With a server from 4.29 the phone sends `conf:room*` instead: it dials `room*` and sits in a ConfBridge room of its own (`nsms-<user>`). `POST /nsms/sip/room` (`user`, `pass`, `op` = `list`, `add` with `to`, `drop` with `id`) rings the others into it, at most 8, with the lines and rights of that user. `add` works only while the user is in the room. When the user leaves, everybody is put out and calls that still ring are ended. The modules `app_confbridge` and `bridge_softmix` have to be loaded.
+
 ### Transfer
 
 - **Running SIM call of a gateway phone:** the app calls `to<extension>_<number>` (only allowed in `from-gateway`), shows that number to the extension, and starts the sound bridge when the extension answers. Needs the gateway switch, the sound helper and a registered SIP account on that phone; without them the button is hidden. When either side hangs up the SIM call ends too, except with "برگرداندن به این گوشی".

@@ -667,6 +667,11 @@ public class MainActivity extends Activity {
         public void sipInfo(final int id) { SimBridge.check(MainActivity.this); resolve(id, SipService.info(MainActivity.this).toString()); }
 
         @JavascriptInterface
+        public void sipRoom(final String op, final String arg, final int id) {
+            new Thread(new Runnable() { @Override public void run() { resolve(id, SipService.room(MainActivity.this, op, arg)); } }, "sip-room").start();
+        }
+
+        @JavascriptInterface
         public void sipContacts(final int id) {
             new Thread(new Runnable() { @Override public void run() { resolve(id, SipService.contacts(MainActivity.this)); } }, "sip-contacts").start();
         }

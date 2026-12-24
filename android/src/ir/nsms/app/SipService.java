@@ -107,26 +107,43 @@ public class SipService extends Service {
     /** داخلی‌ها از سرور، یا آخرین فهرست ذخیره‌شده (نخ پس‌زمینه) */
     static String contacts(Context c) {
         SharedPreferences p = prefs(c);
-        String h = webHost(c, p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + "}";
+        String h = webHost(c, p), old = "{\"contacts\":" + p.getString("contacts", "[]") + ",\"lines\":" + p.getString("lines", "[]") + ",\"room\":" + p.getBoolean("room", false) + "}";
         if (!ready(p) || h.isEmpty()) return "{}";
-        java.net.HttpURLConnection k = null;
         try {
-            k = (java.net.HttpURLConnection) new java.net.URL("https://" + h + "/nsms/sip/contacts").openConnection();
+            JSONObject r = web(p, h, "contacts", new JSONObject());
+            if (r.optInt("http") != 200) return old;
+            JSONArray lines = r.optJSONArray("lines");      // سرور پیش از 4.17 ندارد
+            p.edit().putString("contacts", r.getJSONArray("contacts").toString()).putString("lines", lines == null ? "[]" : lines.toString()).putBoolean("room", r.optBoolean("room")).apply();
+            return r.toString();
+        } catch (Exception e) { return old; }
+    }
+
+    /** گفتگوی گروهی روی سرور: op یکی از list، add (شماره یا شماره*خط) و drop (id)؛ خروجی {guests} یا {message} */
+    static String room(Context c, String op, String arg) {
+        SharedPreferences p = prefs(c);
+        String h = webHost(c, p);
+        if (!ready(p) || h.isEmpty()) return "{}";
+        try { return web(p, h, "room", new JSONObject().put("op", op).put("drop".equals(op) ? "id" : "to", arg)).toString(); } catch (Exception e) { return "{}"; }
+    }
+
+    /** درخواست به سرور nsms با همان حساب SIP؛ کد پاسخ در http است */
+    private static JSONObject web(SharedPreferences p, String host, String path, JSONObject q) throws Exception {
+        java.net.HttpURLConnection k = (java.net.HttpURLConnection) new java.net.URL("https://" + host + "/nsms/sip/" + path).openConnection();
+        try {
             k.setConnectTimeout(6000); k.setReadTimeout(12000);
             k.setInstanceFollowRedirects(false);
             k.setRequestMethod("POST"); k.setDoOutput(true);
             k.setRequestProperty("content-type", "application/json");
-            k.getOutputStream().write(new JSONObject().put("user", p.getString("user", "")).put("pass", p.getString("pass", "")).toString().getBytes("UTF-8"));
-            if (k.getResponseCode() != 200) return old;
+            k.getOutputStream().write(q.put("user", p.getString("user", "")).put("pass", p.getString("pass", "")).toString().getBytes("UTF-8"));
+            int code = k.getResponseCode();
+            java.io.InputStream in = code < 400 ? k.getInputStream() : k.getErrorStream();
             java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-            java.io.InputStream in = k.getInputStream();
             byte[] d = new byte[8192];
-            for (int n; (n = in.read(d)) > 0 && b.size() < 200000; ) b.write(d, 0, n);
-            JSONObject r = new JSONObject(b.toString("UTF-8"));
-            JSONArray lines = r.optJSONArray("lines");      // سرور پیش از 4.17 ندارد
-            p.edit().putString("contacts", r.getJSONArray("contacts").toString()).putString("lines", lines == null ? "[]" : lines.toString()).apply();
-            return r.toString();
-        } catch (Exception e) { return old; } finally { if (k != null) k.disconnect(); }
+            for (int n; in != null && (n = in.read(d)) > 0 && b.size() < 200000; ) b.write(d, 0, n);
+            JSONObject r;
+            try { r = new JSONObject(b.toString("UTF-8")); } catch (JSONException e) { r = new JSONObject(); }
+            return r.put("http", code);
+        } finally { k.disconnect(); }
     }
 
     /** نام داخلی اگر شماره یکی از آن‌هاست، وگرنه خود شماره */
@@ -424,10 +441,10 @@ public class SipService extends Service {
         return true;
     }
 
-    /** گفتگوی سه‌نفره: یک داخلی یا «شماره*خط» به تماس جاری سیم اضافه شود؛ پایانش همان transfer:back است */
+    /** یک داخلی، «شماره*خط» یا اتاق گروهی خود کاربر روی سرور (room*) به تماس جاری سیم اضافه شود؛ پایانش همان transfer:back است */
     static boolean conf(final String to) {
         final SipService s = self;
-        if (s == null || !to.matches("\\+?[0-9]{3,20}(\\*[a-z][a-z0-9_.-]{0,40})?") || !canGive()) return false;
+        if (s == null || !to.matches("room\\*|\\+?[0-9]{3,20}(\\*[a-z][a-z0-9_.-]{0,40})?") || !canGive()) return false;
         MAIN.post(new Runnable() {
             @Override
             public void run() {

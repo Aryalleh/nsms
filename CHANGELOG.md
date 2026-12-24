@@ -2,6 +2,10 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.29 (2026-12-24, app and server)
+
+- Group call: up to 8 people over SIP can join a SIM call, extensions and outside numbers. Each one is shown with their state and can be removed alone. The sound is mixed on the server (Asterisk ConfBridge), so the server has to be updated first; with an older server one person can be added, as in 4.28
+
 ## 4.28 (2026-12-24, app only)
 
 - Three-way call between a SIM call, the owner of the phone and somebody on SIP: "add call" in the call screen offers the extensions and any number over a SIP line. When the third person leaves, the SIM call goes on
