@@ -497,7 +497,7 @@ class Sip:
         if c["user"]:
             kv += [("outbound_auth/username", c["user"]), ("outbound_auth/password", password)]
         if c["register"]:
-            kv += [("registration/retry_interval", "30"), ("registration/forbidden_retry_interval", "300"), ("registration/expiration", "300"),
+            kv += [("registration/retry_interval", "30"), ("registration/max_retries", "100000000"), ("registration/forbidden_retry_interval", "300"), ("registration/expiration", "300"),
                    ("registration/line", "yes"), ("registration/endpoint", name), ("registration/contact_user", c["user"].split("@")[0])]
         if tls:
             kv += [("endpoint/media_encryption", "sdes"), ("endpoint/media_encryption_optimistic", "yes")]

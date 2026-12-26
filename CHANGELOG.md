@@ -6,6 +6,7 @@ Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together 
 
 - A group call can also start from a SIP call, whether you called or were called: "add call" moves the running call into the room without hanging up. When only the owner is left, the call ends
 - Panel: the call history shows group calls with the right people
+- Trunks keep trying to register. Asterisk gave up after 10 attempts by default, so a trunk stayed offline after a long network outage (this part is already in use and works)
 
 ## 4.29 (2026-12-24, app and server)
 
