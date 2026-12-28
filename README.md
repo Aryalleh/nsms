@@ -1,14 +1,15 @@
-# nsms: a cloud PBX that runs on your phones' own numbers
+# nsms: calls and SMS of all your phones, on one PBX
 
 [فارسی](README.fa.md)
 
-nsms is a self-hosted **cloud phone system (PBX)** built on [Asterisk](https://www.asterisk.org/). Ordinary Android phones
-connect their SIM cards to it, and every SIM becomes a line of the PBX:
+nsms manages the **calls and text messages of many phones in one place**. Ordinary Android phones hand their inbound and
+outbound calls to a self-hosted **cloud PBX** built on [Asterisk](https://www.asterisk.org/), and every SIM card becomes a line of it:
 
 - **Phones use each other's numbers.** Any phone or user can call out through the SIM of another phone, wherever that phone
   is. The person called sees the number of that SIM.
 - **Each number is an inbound line.** A call to a SIM goes to whatever you choose for that number: one extension, several,
   a voice menu or voicemail.
+- **SMS too.** Read and send the messages of every shared SIM from another phone or the web panel.
 
 The phones need no root, and everything runs on your own server.
 
@@ -49,7 +50,10 @@ A phone with a SIM is also an extension itself, so two phones are enough to use 
 - Hold, second call, merge, Bluetooth, blocking, reject with a message, call forwarding and call waiting per SIM
 - Can update itself from your server
 
-The app and the server can also send and read the text messages of the SIM cards. See [`docs/SMS.md`](docs/SMS.md).
+**SMS**
+- Messages of both SIMs of a phone, and of the other phones it is linked to, in one list
+- Send from any shared SIM; the server and panel do the same from anywhere
+- Message texts pass through your own server or directly between the phones. Guide: [`docs/SMS.md`](docs/SMS.md)
 
 ## Before you start
 
@@ -69,7 +73,7 @@ The app and the server can also send and read the text messages of the SIM cards
    ```bash
    curl -fsSL https://raw.githubusercontent.com/aryalleh/nsms/main/install.sh | sudo bash -s -- --domain voip.example.com
    ```
-   This installs the panel and prints the keys. Running it again updates. It does **not** install Asterisk.
+   This installs the panel and shows how to read the keys. The provider login it asks for is optional: press Enter to skip. Running it again updates. It does **not** install Asterisk.
 2. **Asterisk**: set it up with [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md).
 3. **App**: install [`dist/nsms.apk`](dist/nsms.apk) or build it (below). Make a user in the panel and scan its QR code in the app.
 4. **SIM lines**: in the panel, add the phone with the SIM as «گوشی سیم‌کارت» (SIM phone). On that phone, switch on the gateway in the SIP settings and start the audio helper:
@@ -97,9 +101,9 @@ The first build makes a signing key of your own. An app signed with it cannot be
 | `android/` | The app: SIP client, SIM bridge, dialer and call screen, in plain Java with a web interface |
 | `server/nsms-inbox/` | The web panel and API (Python, no dependencies). Sets up Asterisk through its manager interface (AMI) |
 | `server/nsms-inbox/asterisk/` | The Asterisk dialplan |
-| `server/navatel-gw/` | Optional: personal Navatel numbers as lines (Node.js) |
+| `server/navatel-gw/` | Optional add-on for one outside number provider (Node.js) |
 | `install.sh` | Installs and updates the panel |
-| `server.js`, `public/` | An old SMS web form, not needed for calls |
+| `server.js`, `public/` | Old web form, no longer part of the system |
 
 ## Documentation
 
@@ -107,7 +111,6 @@ The first build makes a signing key of your own. An app signed with it cannot be
 |---|---|
 | [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md) | Calls: server, panel, routing, group calls, troubleshooting |
 | [`docs/CALL-AUDIO.md`](docs/CALL-AUDIO.md) | How the audio of a SIM call is reached without root |
-| [`docs/NAVATEL-WEB.md`](docs/NAVATEL-WEB.md) | Navatel numbers as a line |
 | [`docs/SMS.md`](docs/SMS.md) | Text messages (Persian) |
 | [`README.fa.md`](README.fa.md) | This page in Persian, with more detail |
 | [`CHANGELOG.md`](CHANGELOG.md) | Versions |

@@ -1,7 +1,7 @@
 {
   "name": "nsms",
   "version": "1.0.0",
-  "description": "nsms: self-hosted cloud PBX on Asterisk with Android phones as SIM lines. This file only starts the old Navatel web form (server.js)",
+  "description": "nsms: calls and SMS of many Android phones, with their SIMs as lines of a self-hosted Asterisk PBX",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
