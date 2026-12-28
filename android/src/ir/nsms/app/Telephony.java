@@ -66,7 +66,8 @@ final class Telephony {
     static JSONObject state(Context c) {
         JSONObject s = simState(c);
         try {
-            if (s.optBoolean("active")) s.put("canXfer", "active".equals(s.optString("state")) && SipService.canGive()).put("xfer", SipService.given());
+            if (s.optBoolean("active") && SimBox.on) s.put("mailbox", true);
+            else if (s.optBoolean("active")) s.put("canXfer", "active".equals(s.optString("state")) && SipService.canGive()).put("xfer", SipService.given());
         } catch (Exception ignored) { }
         return s;
     }

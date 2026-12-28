@@ -51,6 +51,7 @@ class Gateway:
         self.keep = keep_days * 86400
         self.cond = threading.Condition()
         self.last_prune = 0
+        self.vm = {}            # (device, request) -> reply of the phone, or None while waiting; only in memory
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.executescript("""
             PRAGMA journal_mode=WAL;
@@ -132,7 +133,7 @@ class Gateway:
         fn = {"devices": self.devices, "send": self.send, "status": self.status, "cancel": self.cancel,
               "messages": self.messages, "poll": self.poll, "result": self.result, "push": self.push,
               "call": self.call, "call_ctl": self.call_ctl, "call_state": self.call_state,
-              "call_poll": self.call_poll, "call_set": self.call_set}.get(op)
+              "call_poll": self.call_poll, "call_set": self.call_set, "vm_put": self.vm_put}.get(op)
         if fn is None:
             return None
         if not isinstance(body, dict):
@@ -279,6 +280,40 @@ class Gateway:
         dev = _ident(b.get("device"), "device")
         row = self.db.execute("SELECT rev FROM calls WHERE device=?", (dev,)).fetchone()
         self._bump(dev, state=json.dumps(b.get("state")), rev=(row[0] or 0 if row else 0) + 1)
+        return {"ok": True}
+
+    # ---- voicemail stays on the phone: the admin panel (never an app key) asks for the list or one sound, nothing is stored here
+
+    VM_RE = re.compile(r"vm:list|vm:sound:msg-[0-9]{13}-[+0-9]{0,20}\.wav", re.ASCII)
+
+    def mailbox(self, device, req, wait=25):
+        """Reply of the phone, {"offline": True} or {"timeout": True}."""
+        dev = _ident(device, "device")
+        if not isinstance(req, str) or not self.VM_RE.fullmatch(req):
+            raise ValueError("bad request")
+        key, end = (dev, req), time.time() + wait
+        with self.cond:
+            row = self.db.execute("SELECT seen FROM devices WHERE id=?", (dev,)).fetchone()
+            if not row or time.time() - row[0] >= ONLINE:
+                return {"offline": True}
+            row = self.db.execute("SELECT ctl FROM calls WHERE device=?", (dev,)).fetchone()
+            ctl = json.loads(row[0]) if row and row[0] else []
+            self.vm[key] = None
+            if req not in ctl:
+                self._bump(dev, ctl=json.dumps(ctl[-31:] + [req]))
+            try:
+                while self.vm.get(key) is None:
+                    if not self._wait(end):
+                        return {"timeout": True}
+                return self.vm[key]
+            finally:
+                self.vm.pop(key, None)
+
+    def vm_put(self, b):
+        key = (_ident(b.get("device"), "device"), b.get("req"))
+        if key in self.vm and isinstance(b.get("data"), dict):
+            self.vm[key] = b["data"]
+            self.cond.notify_all()
         return {"ok": True}
 
     def result(self, b):

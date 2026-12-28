@@ -9,9 +9,11 @@ Runs as root on eu-1: when the tunnel starts, every minute, and when the routing
    there is no fresh handshake, take a new local port, send a few random packets from it, and only then let WireGuard use it.
 2. Applies the table of the panel: routes in table 178. A connection that somebody else opened to this server is marked and
    always answered directly, so a wrong entry cannot lock anyone out.
-3. Writes the result to /run/nsms-routes.json for the panel.
+3. If there is a WireGuard interface wg-vpn (any VPN provider, "Table = off"), it is a third way out in the table.
+4. The tunnels carry IPv4 only. The IPv6 addresses of a name in the table are unreachable, so programs use IPv4 and the tunnel.
+5. Writes the result to /run/nsms-routes.json for the panel.
 """
-import json, os, random, socket, subprocess, sys, time
+import ipaddress, json, os, random, socket, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, "/opt/nsms-inbox")
 sys.dont_write_bytecode = True
@@ -19,12 +21,13 @@ import nsms_routes as R
 
 # the other server, for example NSMS_TUNNEL_PEER=203.0.113.7 (Environment= in wg-ir-check.service)
 IF, PEER, LOCAL, TABLE, MARK = "wg-ir", (os.environ.get("NSMS_TUNNEL_PEER", "192.0.2.1"), 51820), "10.77.0.2", "178", "0x1000000/0x1000000"
+VPN = "wg-vpn"
 LIST = "/var/lib/private/nsms-inbox/routes.json"
 
 
 def run(*a, check=True): return subprocess.run(a, check=check, capture_output=True, text=True)
 def wg(*a): return run("wg", *a).stdout.split()
-def age(): return time.time() - int(wg("show", IF, "latest-handshakes")[1])
+def age(dev=IF): return time.time() - int(wg("show", dev, "latest-handshakes")[1])
 
 
 def reconnect():
@@ -57,6 +60,26 @@ def lookup(dest, own):
         return [], str(e)
 
 
+def lookup6(dest):
+    try:
+        found = {x[4][0] for x in socket.getaddrinfo(dest, None, socket.AF_INET6, socket.SOCK_STREAM)}
+    except OSError:
+        return set()
+    return {str(a) for a in map(ipaddress.IPv6Address, found) if a.is_global and not a.ipv4_mapped}
+
+
+def block6(want):
+    r = run("ip", "-j", "-6", "route", "show", "table", TABLE, check=False)
+    have = {x["dst"].split("/")[0] for x in json.loads(r.stdout)} if r.returncode == 0 and r.stdout.strip() else set()
+    if (5101, TABLE) not in {(x["priority"], x.get("table")) for x in json.loads(run("ip", "-j", "-6", "rule").stdout)}:
+        run("ip", "-6", "rule", "add", "lookup", TABLE, "priority", "5101")
+    for a in have - want:
+        run("ip", "-6", "route", "del", "unreachable", a, "table", TABLE)
+    for a in want - have:
+        run("ip", "-6", "route", "add", "unreachable", a, "table", TABLE)
+        run("ss", "-K", "dst", "[%s]" % a, check=False)
+
+
 def rules(dev):
     have = {(r["priority"], r.get("table")) for r in json.loads(run("ip", "-j", "-4", "rule").stdout)}
     if (5099, "main") not in have:
@@ -69,18 +92,26 @@ def rules(dev):
             run("iptables", "-w", "-t", "mangle", "-A", *r)
 
 
-def apply(want):
+def vpn():
+    """-> (address of the VPN server, own address in the VPN), or None without the interface"""
+    if not os.path.exists("/sys/class/net/" + VPN):
+        return None
+    local = json.loads(run("ip", "-j", "-4", "addr", "show", "dev", VPN).stdout)[0]["addr_info"][0]["local"]
+    return wg("show", VPN, "endpoints")[1].rsplit(":", 1)[0], local
+
+
+def apply(want, via):
     have, changed = {}, set()
     r = run("ip", "-j", "-4", "route", "show", "table", TABLE, check=False)      # fails while the table is still empty
     for r in json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else []:
-        have[r["dst"] if "/" in r["dst"] else r["dst"] + "/32"] = "direct" if r.get("type") == "throw" else "ir"
+        have[r["dst"] if "/" in r["dst"] else r["dst"] + "/32"] = "direct" if r.get("type") == "throw" else "vpn" if r.get("dev") == VPN else "ir"
     for n in have:
         if have[n] != want.get(n):
             run("ip", "route", "del", *(("throw",) if have[n] == "direct" else ()), n, "table", TABLE); print("del", n, have[n])
             changed.add(n)
     for n, out in want.items():
         if have.get(n) != out:
-            run("ip", "route", "add", *(("throw", n) if out == "direct" else (n, "dev", IF, "src", LOCAL)), "table", TABLE); print("add", n, out)
+            run("ip", "route", "add", *(("throw", n) if out == "direct" else (n, "dev", via[out][0], "src", via[out][1])), "table", TABLE); print("add", n, out)
             changed.add(n)
     for n in changed:       # open connections stay on the old way: close those that programs here opened, they connect again
         run("ss", "-K", "dst", n, "sport", ">=", ":32768", check=False)
@@ -91,6 +122,9 @@ def main():
         reconnect()
     main_route = json.loads(run("ip", "-j", "-4", "route", "get", PEER[0]).stdout)[0]
     exits = {"ir": PEER[0], "direct": main_route["prefsrc"]}
+    via, v = {"ir": (IF, LOCAL)}, vpn()
+    if v:
+        exits["vpn"], via["vpn"] = v[0], (VPN, v[1])
     try:
         with os.fdopen(os.open(LIST, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8") as f:
             rows = [r for r in json.load(f) if r["exit"] in R.EXITS][:R.MAX_ROUTES]
@@ -99,16 +133,20 @@ def main():
     old = (R.Routes(None).status() or {}).get("routes", {})
     with ThreadPoolExecutor(16) as pool:
         found = list(pool.map(lambda r: lookup(r["dest"], exits.values()), rows))
+        found6 = list(pool.map(lookup6, [r["dest"] for r in rows if r["exit"] != "direct" and r["exit"] in exits and not r["dest"][-1].isdigit()]))
     want, done = {}, {}
     for r, (nets, error) in sorted(zip(rows, found), key=lambda x: x[0]["dest"][-1].isdigit()):    # an IP wins over a name
         if not nets and error == "نام پیدا نشد":
             nets = [str(R.network(n, exits.values())) for n in old.get(r["dest"], {}).get("ips", [])]     # DNS is down: keep the last answer
+        if r["exit"] not in exits:
+            nets, error = [], "تونل VPN روی سرور نیست"
         want.update((n, r["exit"]) for n in nets)
         done[r["dest"]] = {"exit": r["exit"], "ips": nets, "error": "" if nets else error}
     rules(main_route["dev"])
-    apply(want)
+    apply(want, via)
+    block6(set().union(*found6))
     with open(R.STATUS + ".new", "w", encoding="utf-8") as f:
-        json.dump({"ts": time.time(), "up": age() < 200, "exits": exits, "routes": done}, f)
+        json.dump({"ts": time.time(), "up": age() < 200, "vpnUp": bool(v) and age(VPN) < 200, "exits": exits, "routes": done}, f)
     os.chmod(R.STATUS + ".new", 0o644)
     os.replace(R.STATUS + ".new", R.STATUS)
 

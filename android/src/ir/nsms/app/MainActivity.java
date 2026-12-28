@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(false);
-        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
         web.setWebViewClient(new WebViewClient() {
@@ -473,6 +473,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String paste() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                ClipData d = cm == null ? null : cm.getPrimaryClip();
+                CharSequence t = d == null || d.getItemCount() == 0 ? null : d.getItemAt(0).getText();
+                return t == null ? "" : t.subSequence(0, Math.min(t.length(), 2000)).toString();
+            } catch (Exception e) { return ""; }
+        }
+
+        @JavascriptInterface
         public void vibrate() {
             web.post(new Runnable() {
                 @Override
@@ -665,6 +675,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void sipInfo(final int id) { SimBridge.check(MainActivity.this); resolve(id, SipService.info(MainActivity.this).toString()); }
+
+        @JavascriptInterface
+        public void voicemail(final String op, final String arg, final int id) {
+            new Thread(new Runnable() { @Override public void run() { resolve(id, VoiceMail.run(MainActivity.this, op, arg)); } }, "voicemail").start();
+        }
 
         @JavascriptInterface
         public void sipRoom(final String op, final String arg, final int id) {

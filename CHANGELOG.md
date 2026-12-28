@@ -2,6 +2,28 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.34 (2026-12-28, app and server; confirmed on the phone)
+
+- Voicemail is only on the phone, for SIP and now also for SIM calls. The voicemail of one user on the server (4.32) is removed. SIM calls need the sound helper
+- The admin panel can ask a phone for its voice messages, only if the user switched that on in the app; nothing is stored on the server
+
+## 4.33 (2026-12-28, app only)
+
+- Default SIM or line for calls (Calls, menu, call settings) now also applies to the dial pad: one green button instead of one per line. Hold the button to call once with another line or to change the default. Extensions still go over SIP
+- Dial pad: copy and paste. A paste button while the number is empty, and tapping or holding the number shows both. Spaces, dashes, Persian digits and text around the number are removed
+
+## 4.32 (2026-12-26, app and server; not yet tried on a phone)
+
+- Voicemail for each user, chosen in the app (Calls, menu, "پیام‌گیر صوتی"): off, on this phone, or on the server, after 10 to 40 seconds. On the phone the app answers by itself and the message stays there. On the server it also works while the phone is off or busy, and only that user sees the message
+- Own greeting, recorded in the app; messages are played, deleted and called back there, with a notification for a new one
+- It takes calls that ring for this person alone. Calls to several people still follow the panel's "no answer" rule, and a voicemail never joins a group call. Update the server first; an older server does not mark such calls, so the phone does not answer them by itself
+
+## 4.31 (2026-12-26, app and server; the app part not yet tried on a phone)
+
+- An incoming SIP or extension call opens the full call screen, also over the lock screen, like SIM calls. While another app is in use Android shows it as a banner at the top
+- Ringing tone while a SIP call waits for an answer. The server only reports that the other phone rings; the app played nothing
+- Panel, routing table: a VPN (WireGuard interface `wg-vpn`) as a third way out. IPv6 addresses of the names in the table are blocked, because the tunnels carry only IPv4
+
 ## 4.30 (2026-12-24, app and server)
 
 - A group call can also start from a SIP call, whether you called or were called: "add call" moves the running call into the room without hanging up. When only the owner is left, the call ends

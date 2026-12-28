@@ -166,7 +166,7 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <main id="t-keys"><section class="card"><div class="hd"><div><h2>کلیدهای API</h2><small>برای هر گوشی یا اسکریپت یک کلید جدا بسازید تا بتوانید فقط همان را باطل کنید.</small></div></div>
 <form id="f-key" class="tools"><input id="k-name" maxlength="60" required placeholder="نام کلید، مثلاً گوشی خانه" aria-label="نام کلید"><label class="ck"><input type="checkbox" id="k-api">اجازه خط API</label><button class="btn p"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>ساخت کلید</button></form>
 <div id="newkey" hidden><p>این کلید فقط یک بار نشان داده می‌شود:</p><code id="k-val"></code><p class="dim">یا در اپ «دستگاه‌ها ← اسکن QR» را بزنید و این کد را بخوانید:</p><div id="k-qr" class="qr"></div></div></section>
-<section class="card flush"><div id="keys"></div></section><section class="card flush"><div class="hd"><h2>دستگاه‌های متصل</h2></div><div id="devices"></div></section></main>
+<section class="card flush"><div id="keys"></div></section><section class="card flush"><div class="hd"><h2>دستگاه‌های متصل</h2></div><div id="devices"></div></section><section class="card flush" id="pvm-box" hidden><div class="hd"><h2 id="pvm-title"></h2></div><div id="pvm"></div></section></main>
 
 <main id="t-sec"><div class="half"><section class="card"><form id="f-pw"><div><h2>تغییر رمز عبور پنل</h2><small>بعد از تغییر، همه نشست‌ها بسته می‌شوند و باید دوباره وارد شوید.</small></div>
 <label>رمز فعلی<span class="pw"><input id="pw-old" type="password" dir="ltr" autocomplete="current-password" required><button type="button" data-eye="pw-old" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><label>رمز تازه<span class="pw"><input id="pw-new" type="password" dir="ltr" autocomplete="new-password" minlength="8" required><button type="button" data-eye="pw-new" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><label>تکرار رمز تازه<span class="pw"><input id="pw-new2" type="password" dir="ltr" autocomplete="new-password" minlength="8" required><button type="button" data-eye="pw-new2" aria-label="نمایش رمز"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></span></label><button class="btn p">به‌روزرسانی رمز</button></form></section>
@@ -244,6 +244,7 @@ async function overview() {
   fill('#devices', ov.devices.map((d) => el('div', { className: 'row' }, tile('device'),
     el('div', { className: 'm' }, el('div', { textContent: d.name }), el('small', { textContent: (d.sims.map((s) => simName(d.id, s.subId)).join('، ') || 'بدون سیم‌کارت') + ' / آخرین اتصال ' + when(d.last_seen * 1000) })),
     el('span', { className: 'tag ' + (d.online ? 'ok' : 'bad'), textContent: d.online ? 'آنلاین' : 'آفلاین' }),
+    ...(d.online ? [el('button', { className: 'btn', textContent: 'پیام‌های صوتی', on: run((e) => phoneVm(d, e.currentTarget)) })] : []),
     el('button', { className: 'btn d', textContent: 'حذف', on: run(async () => {
       if (!confirm(`«${d.name}» و پیامک‌هایش از سرور پاک شود؟ اگر اشتراک روی گوشی روشن باشد دوباره اضافه می‌شود.`)) return;
       await api('forget_device', { device: d.id }); await load();
@@ -531,6 +532,25 @@ function player(box, b64) {
   const old = box.querySelector('audio'); if (old) { old.pause(); URL.revokeObjectURL(old.src); old.remove(); }
   if (b64) box.append(el('audio', { controls: true, src: wavUrl(b64) }));
 }
+// پیام‌های صوتی روی خود گوشی می‌مانند؛ فهرست و صدا هر بار از گوشی پرسیده می‌شود
+async function askVm(d, id) {
+  const r = await api('phone_vm', { device: d.id, id });
+  if (r.denied) throw new Error('روی گوشی اجازه داده نشده: تماس‌ها، پیام‌گیر صوتی، «سرور بتواند پیام‌ها را بخواند»');
+  if (r.offline) throw new Error('گوشی آفلاین است');
+  if (r.timeout) throw new Error('گوشی جواب نداد؛ نسخه 4.34 یا تازه‌تر لازم است');
+  if (r.gone) throw new Error('این پیام دیگر روی گوشی نیست');
+  return r;
+}
+async function phoneVm(d, b) {
+  b.disabled = true;
+  try {
+    const r = await askVm(d);
+    $('#pvm-box').hidden = false; $('#pvm-title').textContent = 'پیام‌های صوتی ' + d.name;
+    fill('#pvm', r.messages.map((m) => { const box = el('div', { className: 'm' }, el('b', {}, el('bdi', { textContent: m.from || 'بدون شماره' })), el('br'), el('small', { textContent: `${when(m.ts)}، ${mins(m.seconds)}` }));
+      return el('div', { className: 'row' }, box, el('button', { className: 'btn', textContent: 'پخش', on: run(async (e) => { const p = e.currentTarget; p.disabled = true; try { player(box, (await askVm(d, m.id)).audio); } finally { p.disabled = false; } box.querySelector('audio').play().catch(() => {}); }) })); }), 'پیام صوتی نیست.');
+    $('#pvm-box').scrollIntoView({ block: 'nearest' });
+  } finally { b.disabled = false; }
+}
 let recorder = null;
 const stopRec = () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); recorder = null; };
 // name صدای ذخیره‌شده است؛ box.audio فقط وقتی پر می‌شود که صدای تازه‌ای انتخاب شده باشد
@@ -613,19 +633,20 @@ $('#f-rules').addEventListener('submit', run(async () => {
 }));
 $('#f-greet').addEventListener('submit', run(async () => { if (recorder) throw new Error('اول ضبط را تمام کنید'); if (!$('#vg-audio').audio) throw new Error('اول صدا را ضبط یا انتخاب کنید'); await api('vm_greeting', { audio: $('#vg-audio').audio }); say('صدا ذخیره شد'); await voice(true); }));
 $('#vg-del').addEventListener('click', run(async () => { if (confirm('صدای پیام‌گیر حذف شود؟')) { await api('vm_greeting', { audio: '' }); await voice(true); } }));
-const exitName = (x, k) => (k === 'ir' ? 'سرور دوم' : 'مستقیم') + ` (${x[k]})`;
+const exitName = (x, k) => ({ ir: 'سرور دوم', vpn: 'VPN' }[k] || 'مستقیم') + ` (${x[k]})`;
 async function routes() {
   const r = await api('routes');
   $('#rt-off').hidden = r.configured; $('#rt-on').hidden = !r.configured;
   if (!r.configured) return false;
-  const opts = () => ['ir', 'direct'].map((k) => new Option(exitName(r.exits, k), k));
+  const opts = () => ['ir', 'vpn', 'direct'].filter((k) => r.exits[k]).map((k) => new Option(exitName(r.exits, k), k));
   if (!$('#rt-exit').options.length) $('#rt-exit').replaceChildren(...opts());
   const line = (t, s, ...x) => el('div', { className: 'row' }, el('div', { className: 'm' }, el('div', {}, t), el('small', {}, s)), ...x);
-  $('#rt-state').replaceChildren(line('تونل به سرور دوم', r.exits.ir, tag(r.up ? 'وصل' : 'قطع', r.up ? 'ok' : 'bad')));
+  $('#rt-state').replaceChildren(line('تونل به سرور دوم', r.exits.ir, tag(r.up ? 'وصل' : 'قطع', r.up ? 'ok' : 'bad')),
+    ...(r.exits.vpn ? [line('تونل VPN', r.exits.vpn, tag(r.vpnUp ? 'وصل' : 'قطع', r.vpnUp ? 'ok' : 'bad'))] : []));
   const rows = r.routes.map((t) => {
     const s = el('select', { ariaLabel: 'خروج از' }); s.append(...opts()); s.value = t.exit;
     s.addEventListener('change', run(async () => { s.disabled = true; try { await api('route_save', { dest: t.dest, exit: s.value }); } finally { await settle(); } }));
-    const [l, c] = t.error ? [t.error, 'bad'] : !t.applied ? ['در حال اعمال', ''] : t.exit === 'ir' && !r.up ? ['تونل قطع است', 'bad'] : ['فعال', 'ok'];
+    const [l, c] = t.error ? [t.error, 'bad'] : !t.applied ? ['در حال اعمال', ''] : (t.exit === 'ir' && !r.up) || (t.exit === 'vpn' && !r.vpnUp) ? ['تونل قطع است', 'bad'] : ['فعال', 'ok'];
     const ips = t.ips.map((i) => i.replace('/32', '')).join('، ');
     return line(el('bdi', { textContent: t.dest }), [t.label, ips !== t.dest && ips].filter(Boolean).join(' · '), tag(l, c), s, el('button', { className: 'btn d', textContent: 'حذف', on: run(async () => {
       if (confirm(`مسیر «${t.dest}» حذف شود؟ بعد از آن مستقیم می‌رود.`)) { await api('route_remove', { dest: t.dest }); await settle(); } }) }));

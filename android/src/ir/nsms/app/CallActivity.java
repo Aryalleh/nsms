@@ -8,14 +8,18 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
 
-/** صفحه تماس سیم‌کارت. روی قفل صفحه هم دیده می‌شود، پس همان رابط کاربری را فقط با بخش تماس باز می‌کند و پیام‌ها در آن نیستند. */
+/** صفحه تماس سیم‌کارت و SIP. روی قفل صفحه هم دیده می‌شود، پس همان رابط کاربری را فقط با بخش تماس باز می‌کند و پیام‌ها در آن نیستند. */
 public final class CallActivity extends MainActivity {
     private final Runnable changed = new Runnable() {
         @Override
         public void run() {
-            if (!Telephony.inCall()) finishAndRemoveTask(); else js("window.__nsms && window.__nsms.callChanged && window.__nsms.callChanged()");
+            if (!inCall()) finishAndRemoveTask(); else js("window.__nsms && window.__nsms.callChanged && window.__nsms.callChanged()");
         }
     };
+
+    private boolean answerSip;
+
+    private static boolean inCall() { return Telephony.inCall() || SipService.onScreen(); }
 
     @Override boolean callPage() { return true; }
 
@@ -25,7 +29,7 @@ public final class CallActivity extends MainActivity {
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         super.onCreate(state);
-        if (!Telephony.inCall()) { finishAndRemoveTask(); return; }
+        if (!inCall()) { finishAndRemoveTask(); return; }
         PhoneService.screen = changed;
         answer(getIntent());
     }
@@ -34,13 +38,17 @@ public final class CallActivity extends MainActivity {
     protected void onNewIntent(Intent i) { super.onNewIntent(i); answer(i); }
 
     private void answer(Intent i) {
-        if (i != null && i.getBooleanExtra("answer", false)) { i.removeExtra("answer"); CallService.control("answerRinging"); }
+        if (i != null && i.getBooleanExtra("answer", false)) {
+            i.removeExtra("answer");
+            if (SipService.ringing()) answerSip = true; else CallService.control("answerRinging");
+        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (!Telephony.inCall()) finishAndRemoveTask();
+        if (answerSip) { answerSip = false; if (SipService.ringing()) SipService.control("answer"); }     // حالا که صفحه باز است میکروفون مجاز است
+        if (!inCall()) finishAndRemoveTask();
     }
 
     @Override public void onBackPressed() { moveTaskToBack(true); }

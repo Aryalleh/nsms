@@ -5,6 +5,7 @@
 'use strict';
 // گزارش تماس، مخاطبین و تنظیمات تماس. بعد از app.js بارگذاری می‌شود و از تابع‌های همان استفاده می‌کند.
 const PI = {
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
   in: '<svg viewBox="0 0 24 24"><path d="M19 6.400 17.600 5 8 14.600V8H6v10h10v-2H9.400z"/></svg>',
   out: '<svg class="out" viewBox="0 0 24 24"><path d="M5 17.600 6.400 19 16 9.400V16h2V6H8v2h6.600z"/></svg>',
   miss: '<svg class="miss" viewBox="0 0 24 24"><path d="M19.600 6 12 13.600 7.400 9H11V7H4v7h2v-3.600l6 6L21 7.400z"/></svg>',
@@ -170,6 +171,7 @@ onLongPress($('#calls-list'), '[data-ids]', (li) => {
     { label: ids.length > 1 ? `حذف این ${toFaDigits(ids.length)} تماس` : 'حذف از گزارش', icon: ICON.trash, danger: true, run: () => deleteCalls(ids) }] });
 });
 $('#calls-more').addEventListener('click', () => sheet({ actions: [
+  ...(native && native.voicemail ? [{ label: 'پیام‌گیر صوتی', icon: ICON.mic, run: () => go('voicemail') }] : []),
   { label: 'تنظیمات تماس', icon: ICON.phone, run: () => go('callset') },
   { label: 'شماره‌های مسدود', icon: PI.no, run: async () => { blockedNums = ((await book('blocked')).list || []).map((n) => keyOf(n)); blockedSheet(); } },
   { label: 'حذف همه گزارش تماس', icon: ICON.trash, danger: true, run: async () => {
@@ -345,9 +347,10 @@ function renderCallSettings() {
   $('#callset-body').innerHTML = `
     <div class="card card--rows">${row('app', 'برنامه تلفن پیش‌فرض', ps.phoneApp ? 'صفحه تماس، مسدودسازی و رد با پیام از nsms است' : 'برای صفحه تماس، مسدودسازی و رد با پیام لازم است', ps.phoneApp ? 'nsms' : 'انتخاب')}
       ${ps.fullScreen === false ? row('fullscreen', 'نمایش تماس روی قفل صفحه', 'اجازه داده نشده؛ لمس کنید', 'خاموش') : ''}</div>
-    <h2 class="group">خط تماس</h2>
-    <div class="card"><div class="field-label field-label--first">تماس از مخاطبین و پیام‌ها با</div><div class="seg" id="cs-line">
-      ${[['', 'هر بار بپرس'], ...lines.map((l) => [l, lineName(l)])].map(([l, t]) => `<button class="chip ${(lines.includes(state.settings.callLine) ? state.settings.callLine : '') === l ? 'is-on' : ''}" type="button" data-cl="${esc(l)}">${l ? lineBadge(l) + ' ' : ''}${esc(t)}</button>`).join('')}</div></div>
+    <h2 class="group">سیم و خط پیش‌فرض تماس</h2>
+    <div class="card"><div class="field-label field-label--first">تماس از شماره‌گیر، مخاطبین و پیام‌ها با</div><div class="seg" id="cs-line">
+      ${[['', 'هر بار بپرس'], ...lines.map((l) => [l, lineName(l)])].map(([l, t]) => `<button class="chip ${(lines.includes(state.settings.callLine) ? state.settings.callLine : '') === l ? 'is-on' : ''}" type="button" data-cl="${esc(l)}">${l ? lineBadge(l) + ' ' : ''}${esc(t)}</button>`).join('')}</div>
+      <p class="help">با انتخاب یک خط، شماره‌گیر فقط یک دکمه تماس دارد. برای یک تماس با خط دیگر، دکمه تماس را نگه دارید.</p></div>
     <h2 class="group">زنگ و صدا</h2>
     <div class="card card--rows">${row('sound', 'زنگ، لرزش و بلندی صدا', 'در تنظیمات گوشی')}${row('notif', 'اعلان‌های nsms', 'زنگ تماس، تماس جاری و پیام‌ها')}</div>
     <div class="card">${sw('keyTone', 'صدای کلیدهای شماره‌گیر', 'در حالت بی‌صدا پخش نمی‌شود', state.settings.keyTone !== false)}</div>
@@ -362,7 +365,7 @@ function renderCallSettings() {
       <p class="help">این تنظیمات روی خود سیم‌کارت و نزد اپراتور ذخیره می‌شود. هر بار اندروید پاسخ اپراتور را نشان می‌دهد.</p></div>
     <div class="card card--rows">${FWD.map(([c, t, s]) => row('fwd:' + c, 'انتقال: ' + t, s)).join('')}${row('fwdoff', 'لغو همه انتقال‌ها')}</div>
     <div class="card card--rows">${row('wait', 'انتظار تماس', 'خبر دادن تماس دوم هنگام مکالمه')}${row('clir', 'نمایش شماره من', 'برای کسانی که به آن‌ها زنگ می‌زنید')}${row('operator', 'تنظیمات تماس خود گوشی')}${row('sims', 'سیم پیش‌فرض گوشی و حساب‌های تماس')}</div>` : '<div class="card"><p class="help">سیم‌کارتی در این گوشی پیدا نشد.</p></div>'}
-    <h2 class="group">خط SIP</h2><div class="card card--rows"><button class="row" type="button" data-go="sip"><div class="row__main"><div class="row__title">حساب SIP و پل به سیم‌کارت</div></div></button></div>`;
+    <h2 class="group">خط SIP</h2><div class="card card--rows"><button class="row" type="button" data-go="voicemail"><div class="row__main"><div class="row__title">پیام‌گیر صوتی</div><div class="row__sub">تماس‌های سیم‌کارت و SIP، روی همین گوشی</div></div></button><button class="row" type="button" data-go="sip"><div class="row__main"><div class="row__title">حساب SIP و پل به سیم‌کارت</div></div></button></div>`;
 }
 async function runCode(code, sub) {
   const r = await book('code', { code, sub: sub == null ? codeSub : sub });
@@ -431,6 +434,100 @@ async function openUpdate() {
 }
 $('#upd').addEventListener('click', () => runUpdate(['available', 'busy', 'failed'].includes(upd.state)));
 $('#upd-auto').addEventListener('change', (e) => book('prefs', { autoUpdate: e.target.checked }));
+
+// ---------------------------------------------------------------- پیام‌گیر صوتی
+let vm = { mode: '', seconds: 20, messages: [] }, vmBusy = '', vmPlay = { id: '', audio: null }, vmRec = 0;
+const VM_MODES = [['', 'خاموش'], ['phone', 'روشن']];
+const VM_HELP = { '': 'اگر جواب ندهید، تماس فقط در گزارش می‌ماند.',
+  phone: 'گوشی خودش جواب می‌دهد و پیام فقط روی همین گوشی می‌ماند. گوشی باید روشن باشد و برای تماس SIP به خط وصل.' };
+const vmCall = async (op, a) => { try { return await callNative('voicemail', op, JSON.stringify(a || {})) || {}; } catch (e) { return {}; } };
+const vmKey = (m) => 'p:' + m.id;
+async function openVoicemail() { renderVoicemail(); takeVm(await vmCall('list')); }
+function takeVm(r) {
+  if (r.ok) vm = r;
+  if (topScreen() === 'voicemail') renderVoicemail();
+  return !!r.ok;
+}
+function closeVoicemail() { stopVm(); if (vmRec) { vmRec = 0; vmCall('greetStop', { keep: false }); } }
+function stopVm() { if (vmPlay.audio) vmPlay.audio.pause(); vmPlay = { id: '', audio: null }; }
+function renderVoicemail() {
+  const chip = (on, attr, t) => `<button class="chip ${on ? 'is-on' : ''}" type="button" aria-pressed="${on}" ${attr} ${vmBusy ? 'disabled' : ''}>${t}</button>`;
+  const play = (id) => `data-vp="${esc(id)}" aria-label="${vmPlay.id === id ? 'توقف' : 'پخش'}">${vmPlay.id === id ? ICON.pause : PI.play}`;
+  const sw = (k, title, sub, on) => `<label class="switch-row"><span><b>${title}</b><small>${sub}</small></span><input type="checkbox" class="switch" data-vsw="${k}" ${on ? 'checked' : ''} ${vmBusy ? 'disabled' : ''}></label>`;
+  const list = [...(vm.messages || [])].sort((a, b) => b.ts - a.ts);
+  $('#vm-body').innerHTML = `
+    <div class="card"><div class="field-label field-label--first">وقتی جواب نمی‌دهم</div>
+      <div class="seg" id="vm-mode">${VM_MODES.map(([k, t]) => chip(vm.mode === k, `data-vm="${k}"`, t)).join('')}</div><p class="help">${VM_HELP[vm.mode] || ''}</p>
+      ${vm.mode ? `<div class="field-label">بعد از چند ثانیه زنگ</div><div class="seg">${[10, 15, 20, 30, 40].map((s) => chip(vm.seconds === s, `data-vs="${s}"`, toFaDigits(s))).join('')}</div>` : ''}
+      ${vm.mode ? sw('sim', 'تماس‌های سیم‌کارت', vm.helper === false ? 'کمک‌برنامه صدا الان روشن نیست؛ تا روشن نشود فقط تماس‌های SIP پیام می‌گیرند' : 'خطش گرفته می‌شود و پیام همین‌جا می‌ماند', vm.sim) : ''}
+      ${sw('share', 'سرور بتواند پیام‌ها را بخواند', 'فقط وقتی در پنل مدیریت خواسته شود، و وقتی «گوشی دیگر» روی این گوشی روشن است. چیزی روی سرور نمی‌ماند', vm.share)}</div>
+    <h2 class="group">متن خوشامد</h2>
+    <div class="card"><p class="help vm__note">${vmRec ? `در حال ضبط: <span id="vm-time">${toFaDigits(0)}</span> از ${toFaDigits(30)} ثانیه` : vm.greeting ? 'صدای خودتان پیش از بوق پخش می‌شود.' : 'ضبط نشده؛ فقط بوق پخش می‌شود.'}</p>
+      <div class="seg">${vmRec ? chip(true, 'data-vg="stop"', 'پایان و ذخیره') + chip(false, 'data-vg="cancel"', 'لغو') : chip(false, 'data-vg="start"', vm.greeting ? 'ضبط دوباره' : 'ضبط') + (vm.greeting ? chip(vmPlay.id === 'p:greeting', 'data-vp="p:greeting"', vmPlay.id === 'p:greeting' ? 'توقف' : 'پخش') + chip(false, 'data-vg="remove"', 'حذف') : '')}</div></div>
+    <h2 class="group">پیام‌ها</h2>
+    ${list.length ? `<div class="card card--rows">${list.map((m) => { const k = keyOf(m.from), id = vmKey(m); return `<div class="vm" data-id="${esc(id)}"><button class="icon-btn vm__play" type="button" ${play(id)}</button>
+      <div class="vm__main"><b>${esc(whoIs(k))}</b><small>${relDay(m.ts)} ${hm(m.ts)} · ${dur(m.seconds)}</small></div>
+      ${k ? `<button class="icon-btn" type="button" data-vc="${esc(k)}" aria-label="تماس با ${esc(whoIs(k))}">${ICON.phone}</button>` : ''}<button class="icon-btn" type="button" data-vd="${esc(id)}" aria-label="حذف پیام">${ICON.trash}</button></div>`; }).join('')}</div>`
+    : '<div class="empty"><p class="empty__title">پیامی نیست</p></div>'}`;
+}
+async function setVm(change) {
+  if (vmBusy) return;
+  vmBusy = 'set'; renderVoicemail();
+  const r = await vmCall('set', change);
+  vmBusy = '';
+  if (!takeVm(r)) { renderVoicemail(); snack('ذخیره نشد'); }
+}
+async function playVm(id) {
+  const same = vmPlay.id === id;
+  stopVm();
+  if (!same) {
+    const me = vmPlay = { id, audio: null };
+    renderVoicemail();
+    const r = await vmCall('sound', { id: id.slice(2) });
+    if (vmPlay !== me) return;
+    if (!r.audio) { stopVm(); snack('صدا خوانده نشد'); } else {
+      me.audio = new Audio('data:audio/wav;base64,' + r.audio);
+      me.audio.onended = () => { if (vmPlay === me) { stopVm(); renderVoicemail(); } };
+      me.audio.play().catch(() => { if (vmPlay === me) { stopVm(); renderVoicemail(); snack('پخش نشد'); } });
+    }
+  }
+  renderVoicemail();
+}
+async function greetVm(op) {
+  if (op === 'start') {
+    stopVm();
+    if (!(await callNative('requestMic')).granted) { snack('برای ضبط، اجازهٔ میکروفون لازم است'); return; }
+    if (!(await vmCall('greetStart')).ok) { snack('ضبط شروع نشد؛ شاید تماسی در جریان است'); return; }
+    vmRec = Date.now(); renderVoicemail();
+    return;
+  }
+  if (op === 'remove') { if (!await confirmDialog({ title: 'متن خوشامد حذف شود؟', ok: 'حذف', danger: true })) return; stopVm(); takeVm(await vmCall('greetRemove')); return; }
+  if (!vmRec) return;
+  vmRec = 0;
+  const r = await vmCall('greetStop', { keep: op === 'stop' });
+  if (!takeVm(r)) { renderVoicemail(); if (op === 'stop') snack('ذخیره نشد؛ دست‌کم یک ثانیه صحبت کنید'); }
+}
+setInterval(() => {
+  if (!vmRec) return;
+  const s = Math.floor((Date.now() - vmRec) / 1000), el = $('#vm-time');
+  if (el) el.textContent = toFaDigits(Math.min(30, s));
+  if (s >= 30) greetVm('stop');
+}, 500);
+$('#vm-body').addEventListener('change', (e) => { const k = e.target.dataset.vsw; if (k) setVm({ [k]: e.target.checked }); });
+$('#vm-body').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.vm != null) { if (d.vm !== vm.mode) setVm({ mode: d.vm }); }
+  else if (d.vs) setVm({ seconds: Number(d.vs) });
+  else if (d.vg) greetVm(d.vg);
+  else if (d.vp) playVm(d.vp);
+  else if (d.vc) callBack(d.vc, '');
+  else if (d.vd && await confirmDialog({ title: 'این پیام حذف شود؟', text: 'برنمی‌گردد.', ok: 'حذف', danger: true })) {
+    if (vmPlay.id === d.vd) stopVm();
+    if (!takeVm(await vmCall('remove', { id: d.vd.slice(2) }))) snack('حذف نشد');
+  }
+});
 
 // صفحه تماس: رد با پیام آماده
 function askQuick() {

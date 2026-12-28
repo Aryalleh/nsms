@@ -81,6 +81,8 @@ public final class SipClient {
     private volatile Call cur;
     /** شماره‌ای که تماس ورودی فعلی برای آن آمده (Request-URI)؛ پیش از onCall نوشته می‌شود */
     public volatile String dialed = "";
+    /** سرور می‌گوید این تماس فقط برای همین کاربر زنگ می‌زند، پس پیام‌گیر خودش می‌تواند برش دارد */
+    public volatile boolean direct;
 
     /** با tls، سیگنال با TLS (گواهی و نام سرور بررسی می‌شود) و صدا فقط با SRTP */
     public SipClient(String host, int port, boolean tls, String user, String pass, AudioFactory audio, Listener l) {
@@ -662,6 +664,7 @@ public final class SipClient {
         Matcher n = Pattern.compile("sips?:([^@>;]+)@").matcher(c.remote);
         c.number = n.find() ? n.group(1).replace("%23", "#").replace("%2B", "+") : "";
         Matcher d = Pattern.compile("^sips?:([^@>;]+)@").matcher(m.uri);
+        direct = "1".equals(m.get("x-nsms-direct"));
         dialed = d.find() ? d.group(1).replace("%2B", "+").replace("%2b", "+") : "";
         cur = c;
         calls.put(c.id, c);

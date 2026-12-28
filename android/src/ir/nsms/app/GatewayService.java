@@ -391,12 +391,22 @@ public class GatewayService extends Service {
                     JSONObject req = r.optJSONObject("req");
                     if (req != null) Telephony.placeCall(GatewayService.this, req.optInt("sub", -1), req.optString("dest"));
                     JSONArray ctl = r.optJSONArray("ctl");
-                    for (int i = 0; ctl != null && i < ctl.length(); i++) Telephony.control(GatewayService.this, ctl.getString(i));
+                    for (int i = 0; ctl != null && i < ctl.length(); i++) {
+                        final String a = ctl.getString(i);
+                        if (a.startsWith("vm:")) thread(new Runnable() { @Override public void run() { mailbox(a); } });
+                        else Telephony.control(GatewayService.this, a);
+                    }
                 } catch (Exception e) {
                     pause(wait);
                     wait = Math.min(wait * 2, 60000);
                 }
             }
+        }
+
+        /** سرور پیام صوتی این گوشی را خواسته است؛ همان لحظه فرستاده می‌شود */
+        void mailbox(String action) {
+            try { Link.server(Link.prefs(GatewayService.this), "vm_put", new JSONObject().put("device", id).put("req", action).put("data", VoiceMail.remote(GatewayService.this, action))); }
+            catch (Exception ignored) { }
         }
 
         void callStateLoop() {

@@ -18,6 +18,7 @@ const ICON = {
   error: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg>',
   person: '<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>',
+  paste: '<svg viewBox="0 0 24 24"><path d="M19 3h-4.200a3 3 0 0 0-5.600 0H5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-7 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm7 17H5V5h2v3h10V5h2z"/></svg>',
   retry: '<svg viewBox="0 0 24 24"><path d="M17.7 6.3A8 8 0 1 0 19.7 14h-2.1a6 6 0 1 1-1.3-6.3L13 11h7V4z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.2 11.4 11.4 0 0 0 3.6.6 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.2.2 2.4.6 3.6a1 1 0 0 1-.3 1z"/></svg>',
@@ -307,6 +308,7 @@ window.__nsms = {
   inboxNew() { fetchInbox(false); },
   resumed() { phoneResumed(); refreshLines(); fetchInbox(false); fetchLink(false); loadSip(); if (topScreen() === 'devices') loadLinkInfo(); },
   open(key) {
+    if (key === 'voicemail') { if (topScreen() === key) openVoicemail(); else go(key); return; }
     closeOverlays();
     fetchInbox(false);
     const top = topScreen();
@@ -836,7 +838,7 @@ async function startCall(number, line) {
     pollCall();
   }
 }
-// صفحه تماس جداگانه: هر تماس سیم‌کارت، ورودی یا خروجی، تا وقتی هست
+// صفحه تماس جداگانه: هر تماس سیم‌کارت یا SIP، ورودی یا خروجی، تا وقتی هست
 async function callChanged() {
   if (!CALL_PAGE) return;
   clearTimeout(callChanged.timer);
@@ -847,6 +849,9 @@ async function callChanged() {
     if (r.since > 0) call.since = r.since;
     call.state = r;
     renderCall();
+  } else {
+    if (call && !call.sip) { call = null; renderCall(); }
+    try { await loadSip(); } catch (e) {}
   }
   clearTimeout(callChanged.timer);
   callChanged.timer = setTimeout(callChanged, 1500);
@@ -1040,8 +1045,8 @@ window.__nsms.sip = (info) => {
     call.state = c;
     renderCall();
     clearTimeout(call.timer);
-    call.timer = setTimeout(pollCall, 1500);
-  } else if (!c.active && call && call.sip) { clearTimeout(call.timer); call = null; renderCall(); }
+    if (!CALL_PAGE) call.timer = setTimeout(pollCall, 1500);
+  } else if ((!c.active || c.bridge) && call && call.sip) { clearTimeout(call.timer); call = null; renderCall(); }
   if (old.call && old.call.endSeq != null && c.endSeq > old.call.endSeq && !['local', 'remote', 'missed'].includes(c.end)) {
     snack(SIP_END[c.end] || `تماس برقرار نشد (${toFaDigits(c.end)})`);
   }
@@ -1133,26 +1138,62 @@ function dialMatches() {
   }
   return out.sort((p, q) => p[0] - q[0] || p[1].localeCompare(q[1], 'fa')).map((x) => x[2]);
 }
+// شماره از متن کپی‌شده: ممکن است رقم فارسی، فاصله، خط تیره یا متن دور شماره داشته باشد؛ بلندترین شماره برداشته می‌شود
+function numberIn(text) {
+  const s = toEnDigits(text).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/(\+\d{1,3}[ \t\u00a0]*)\(0\)/g, '$1');
+  return (s.match(/[+*#]*[0-9(][0-9*#+() \t\u00a0.\-\/]*/g) || []).map((x) => x.replace(/[^0-9*#+]/g, ''))
+    .filter((x) => isDialable(x) && x.length <= 40 && /^[+]?[^+]*$/.test(x)).sort((a, b) => b.length - a.length)[0] || '';
+}
+function pasteDial() {
+  const n = native && native.paste ? numberIn(native.paste()) : '';
+  if (!n) { snack('شماره‌ای برای چسباندن کپی نشده'); return; }
+  dialBuf = n; renderDial();
+}
+function dialNumMenu() {
+  const actions = [];
+  if (dialBuf) actions.push({ label: 'کپی شماره', icon: ICON.copy, run: () => copyText(dialBuf) });
+  if (native && native.paste) actions.push({ label: 'چسباندن شماره', icon: ICON.paste, run: pasteDial });
+  if (actions.length) sheet({ title: dialBuf ? fmtPhone(dialBuf) : '', actions });
+}
+const SAVE_ICON = $('#dial-save').innerHTML;
 function renderDial() {
   $('#dial-num').textContent = dialBuf ? fmtPhone(dialBuf) : '';
   $('#dial-num').classList.toggle('is-long', dialBuf.length > 15);
   const ext = sipName(dialBuf), m = ext ? [] : dialMatches();
   $('#dial-who').innerHTML = ext ? esc(ext) : m.length ? `<button type="button" data-k="${esc(m[0])}"><b>${esc(state.names[m[0]])}</b> <span>${fmtPhone(m[0])}</span></button>${m.length > 1 ? `<button type="button" class="more" data-more>${toFaDigits(m.length)}</button>` : ''}` : '';
   const known = ext || state.names[keyOf(dialBuf)];
-  $('#dial-save').style.visibility = dialBuf && !known && /^\+?\d{3,}$/.test(dialBuf) ? '' : 'hidden';
+  const side = $('#dial-save'), paste = !dialBuf && !!(native && native.paste);   // خانه خالی: دکمه چسباندن
+  side.style.visibility = paste || (dialBuf && !known && /^\+?\d{3,}$/.test(dialBuf)) ? '' : 'hidden';
+  side.innerHTML = paste ? ICON.paste : SAVE_ICON;
+  side.setAttribute('aria-label', paste ? 'چسباندن شماره' : 'افزودن به مخاطبین');
   $('#dial-del').style.visibility = dialBuf ? '' : 'hidden';
   $$('#dial-lines button').forEach((b) => { b.disabled = !!dialBuf && !isDialable(dialBuf); });
 }
-// مثل گوشی‌های دوسیم: برای هر خط یک دکمه سبز؛ اگر خط‌ها بیشتر از سه‌تاست، سومی فهرست بقیه را باز می‌کند
+// با خط پیش‌فرض تماس فقط یک دکمه سبز هست؛ بدون آن برای هر خط یک دکمه؛ اگر خط‌ها بیشتر از سه‌تاست، سومی فهرست بقیه را باز می‌کند
 function renderDialLines() {
   const all = callLines(), first = state.settings.callLine || state.settings.defaultLine;
-  const lines = all.slice().sort((x, y) => (y === first) - (x === first)), show = lines.length > 3 ? lines.slice(0, 2) : lines;
+  const lines = all.slice().sort((x, y) => (y === first) - (x === first)), one = lines.includes(state.settings.callLine),
+    show = one ? [state.settings.callLine] : lines.length > 3 ? lines.slice(0, 2) : lines;
   dialLine = lines[0] || '';
   $('#dial-lines').innerHTML = show.map((l) => `<button class="dial-call dial-call--${lineCls(l)}" type="button" data-l="${esc(l)}" aria-label="تماس با ${esc(lineName(l))}">${ICON.phone}${lines.length > 1 ? `<small>${esc(lineName(l))}</small>` : ''}</button>`).join('')
-    + (lines.length > 3 ? `<button class="dial-call dial-call--more" type="button" data-l="" aria-label="خط دیگر">${ICON.phone}<small>خط دیگر</small></button>` : '');
+    + (!one && lines.length > 3 ? `<button class="dial-call dial-call--more" type="button" data-l="" aria-label="خط دیگر">${ICON.phone}<small>خط دیگر</small></button>` : '');
   $('#dial-noline').hidden = lines.length > 0;
   $('#dial-pad-wrap').hidden = lines.length === 0;
   renderDial();
+}
+// نگه داشتن دکمه تماس: یک بار با خط دیگر، یا عوض کردن خط پیش‌فرض
+function dialLineMenu() {
+  const n = dialBuf, lines = callLines();
+  if (lines.length < 2) return;
+  if (!isDialable(n)) { callLineSheet(); return; }
+  sheet({ title: 'تماس با کدام خط؟', actions: [...lines.map((l) => ({ html: `${lineBadge(l)} ${lineName(l)}`, sub: lineDesc(l), run: () => startCall(n, l) })),
+    { label: 'خط پیش‌فرض تماس…', icon: ICON.phone, run: callLineSheet }] });
+}
+function callLineSheet() {
+  const lines = callLines(), cur = lines.includes(state.settings.callLine) ? state.settings.callLine : '';
+  sheet({ title: 'خط پیش‌فرض تماس', text: 'با انتخاب یک خط، شماره‌گیر فقط یک دکمه تماس دارد.', actions: ['', ...lines].map((l) => ({
+    html: `${l ? lineBadge(l) + ' ' : ''}${l ? lineName(l) : 'هر بار بپرس'}${l === cur ? ' ✓' : ''}`, sub: l ? lineDesc(l) : '',
+    run: () => { state.settings.callLine = l; save(); renderDialLines(); } })) });
 }
 function openDial() {
   $('#dial-setdefault').hidden = !(native && native.requestPhoneApp && sims.length && perm.phoneApp === false);
@@ -1183,7 +1224,7 @@ function renderCall() {
   if (sig === callSig) return;   // فقط وقتی چیزی عوض شد دوباره بساز تا دکمه زیر انگشت ناپدید نشود
   callSig = sig;
   const num = normPhone(s.number || '') || s.number || '', key = keyOf(num), name = sipName(num) || state.names[key] || (call.gw ? '' : call.name) || fmtPhone(num) || 'شماره پنهان';
-  const status = call.since && s.state === 'active' ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
+  const status = s.mailbox ? 'پیام‌گیر در حال ضبط است' : call.since && s.state === 'active' ? `<span id="call-time">${callTime()}</span>` : CALL_STATE[s.state] || '';
   const hang = `<button class="cbtn cbtn--end" data-a="hangup" type="button" aria-label="قطع">${ICON.phone}</button>`;
   // sipXfer: «transfer:» در راه، با کد یعنی سرور نپذیرفت
   const x = s.xfer || (s.sipXfer === 'transfer:' ? {} : null), conf = !!(x && x.conf), room = inRoom(call), guests = room ? call.guests || [] : [];
@@ -1230,7 +1271,7 @@ function renderCall() {
       ${s.other.ringing ? '<button type="button" data-a="answerRinging">پاسخ</button> <button type="button" class="no" data-a="rejectRinging">رد</button>' : `<button type="button" data-a="swap">جابه‌جایی</button>${s.other.merge ? ' <button type="button" data-a="merge">ادغام</button>' : ''}`}</div>` : ''}
     <div class="call__foot">${grid}${s.incoming ? `<div class="call__ring" dir="ltr"><button class="cbtn cbtn--ok" data-a="answer" data-drag type="button" aria-label="پاسخ">${ICON.phone}</button>
         <span>برای پاسخ یا رد، دکمه را بکشید یا لمس کنید</span><button class="cbtn cbtn--end" data-a="hangup" data-drag type="button" aria-label="رد">${ICON.phone}</button></div>
-        ${CALL_PAGE && num ? '<button class="call__msg" type="button" data-quick>ارسال پیام و رد تماس</button>' : ''}` : `<div class="call__end">${hang}</div>`}</div>`;
+        ${CALL_PAGE && num && !call.sip ? '<button class="call__msg" type="button" data-quick>ارسال پیام و رد تماس</button>' : ''}` : `<div class="call__end">${hang}</div>`}</div>`;
 }
 // کشیدن دکمه پاسخ/رد؛ لمس ساده هم کار می‌کند تا هیچ‌وقت پاسخ دادن گیر نکند
 let drag = null;
@@ -1311,6 +1352,7 @@ function show(route, dir) {
   if (route.name === 'people') openPeople();
   if (route.name === 'person') openPerson(route.key);
   if (route.name === 'callset') openCallSettings();
+  if (route.name === 'voicemail') openVoicemail();
   if (route.name === 'settings') openUpdate();
 }
 function go(name, extra) {
@@ -1333,6 +1375,7 @@ function goBack() {
   if (stack.length <= 1) return false;
   if (document.activeElement) document.activeElement.blur();
   const leaving = stack.pop();
+  if (leaving.name === 'voicemail') closeVoicemail();
   if (leaving.name === 'thread') saveDraft();
   show(stack[stack.length - 1], TABS.includes(leaving.name) ? 'tab' : 'back');
   return true;
@@ -1994,7 +2037,9 @@ $('#dial-lines').addEventListener('click', (e) => {
     return;
   }
   if (!isDialable(dialBuf)) return;
-  if (b.dataset.l) startCall(dialBuf, b.dataset.l); else askCallLine(dialBuf, true);
+  // با یک دکمه، داخلی‌ها همچنان باید از خط SIP بروند
+  if (b.dataset.l && b.dataset.l === state.settings.callLine && sip.reg === 'registered' && isExt(dialBuf)) startCall(dialBuf, 'sip');
+  else if (b.dataset.l) startCall(dialBuf, b.dataset.l); else askCallLine(dialBuf, true);
 });
 $('#dial-who').addEventListener('click', (e) => {
   const k = e.target.closest('[data-k]');
@@ -2002,7 +2047,10 @@ $('#dial-who').addEventListener('click', (e) => {
   if (k) pick(k.dataset.k);
   else if (e.target.closest('[data-more]')) sheet({ title: 'مخاطبین پیداشده', actions: dialMatches().slice(0, 30).map((x) => ({ label: state.names[x], sub: fmtPhone(x), run: () => pick(x) })) });
 });
-$('#dial-save').addEventListener('click', () => sheet({ title: fmtPhone(dialBuf), actions: [{ label: 'مخاطب جدید', icon: ICON.person, run: () => openScreen('new', { number: dialBuf }) }, { label: 'افزودن به مخاطب موجود', icon: ICON.person, run: () => openScreen('append', { number: dialBuf }) }] }));
+$('#dial-num').addEventListener('click', dialNumMenu);
+onLongPress($('#dial-num').parentNode, '#dial-num', dialNumMenu);
+onLongPress($('#dial-lines'), '[data-l]', dialLineMenu);
+$('#dial-save').addEventListener('click', () => !dialBuf ? pasteDial() : sheet({ title: fmtPhone(dialBuf), actions: [{ label: 'مخاطب جدید', icon: ICON.person, run: () => openScreen('new', { number: dialBuf }) }, { label: 'افزودن به مخاطب موجود', icon: ICON.person, run: () => openScreen('append', { number: dialBuf }) }] }));
 onLongPress($('#dial-pad'), '[data-d="0"]', () => { if (dialBuf.length < 20) { dialBuf += '+'; renderDial(); } });
 $('#dial-setdefault').addEventListener('click', () => native.requestPhoneApp());
 

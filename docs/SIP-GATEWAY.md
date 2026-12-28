@@ -85,6 +85,12 @@ everyone, one extension, several extensions, a voice menu, voicemail or nobody. 
 **Rules for all lines:** ring time (10 to 90 seconds), where to go when nobody answers, and business hours with a target for the other
 hours. A line set to nobody ignores these rules.
 
+**Voicemail of one user** (4.34) lives on the phone only, for SIP and SIM calls, and is switched on in the app. Asterisk adds the header
+`X-Nsms-Direct: 1` to a call that rings for one person alone, and only then may the app answer it. SIM calls are answered through the
+sound helper; without it they are left alone. If the user allows it in the app, the admin panel («کلیدها و دستگاه‌ها», «پیام‌های صوتی»)
+asks the phone for the list or one message at that moment (`vm:list`, `vm:sound:<id>` in the call queue, answered with `/gw/vm_put`).
+Nothing is stored on the server, and app keys cannot ask.
+
 **Voicemail** is played and deleted on the same page. Messages are kept 30 days, at most 200, up to 2 minutes each. There is no
 notification in the app yet.
 

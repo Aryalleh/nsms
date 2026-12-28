@@ -55,7 +55,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) nsms-inbox/1.0"
 REFRESH_MARGIN = 300        # log in again this many seconds before the token expires
 MIN_LOGIN_GAP = 60          # never log in more often than this (avoid locking the account)
 MAX_BODY = 32 * 1024
-MAX_GW_BODY = 2 * 1024 * 1024
+MAX_GW_BODY = 3 * 1024 * 1024   # two minutes of voicemail as base64
 # The panel's time filter is off by Iran's UTC offset: a message created at T (UTC) only matches as T - 3:30.
 # Start the window that much earlier, or new messages are missed. The app drops duplicates by ulid.
 PANEL_FILTER_SKEW = 12600

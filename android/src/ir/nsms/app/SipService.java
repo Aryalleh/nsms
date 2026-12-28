@@ -16,6 +16,7 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.RingtoneManager;
+import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -33,8 +34,8 @@ import ir.nsms.app.sip.SipClient;
 
 /** خط SIP: ثبت‌نام روی سرور را در پس‌زمینه زنده نگه می‌دارد و تماس‌ها را با میکروفون/بلندگوی گوشی برقرار می‌کند. */
 public class SipService extends Service {
-    private static final String PREFS = "sip", CH_STATUS = "sip_status", CH_RING = "sip_ring";
-    private static final int NOTE_ID = 4401, RING_ID = 4402;
+    private static final String PREFS = "sip", CH_STATUS = "sip_status", CH_RING = "sip_ring", CH_VM = "sip_voicemail";
+    private static final int NOTE_ID = 4401, RING_ID = 4402, VM_ID = 4403;
     private static final String ANSWER = "ir.nsms.app.sip.ANSWER", HANGUP = "ir.nsms.app.sip.HANGUP";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -151,7 +152,7 @@ public class SipService extends Service {
             java.io.InputStream in = code < 400 ? k.getInputStream() : k.getErrorStream();
             java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
             byte[] d = new byte[8192];
-            for (int n; in != null && (n = in.read(d)) > 0 && b.size() < 200000; ) b.write(d, 0, n);
+            for (int n; in != null && (n = in.read(d)) > 0 && b.size() < 4000000; ) b.write(d, 0, n);
             JSONObject r;
             try { r = new JSONObject(b.toString("UTF-8")); } catch (JSONException e) { r = new JSONObject(); }
             return r.put("http", code);
@@ -185,7 +186,7 @@ public class SipService extends Service {
             JSONObject o = new JSONObject().put("active", !callState.isEmpty()).put("endSeq", endSeq).put("end", callEnd);
             if (callState.isEmpty()) return o;
             AudioManager am = (AudioManager) c.getSystemService(AUDIO_SERVICE);
-            return o.put("bridge", self != null && self.bridge != null).put("state", callState).put("number", callNumber).put("muted", callMuted).put("canXfer", "active".equals(callState)).put("sipXfer", xfer).put("room", room)
+            return o.put("bridge", self != null && (self.bridge != null || self.vm != null)).put("state", callState).put("number", callNumber).put("muted", callMuted).put("canXfer", "active".equals(callState)).put("sipXfer", xfer).put("room", room)
                     .put("incoming", callIncoming && "ringing".equals(callState))
                     .put("route", DeviceAudio.route(am)).put("routes", new JSONArray(DeviceAudio.routes(am)));
         } catch (JSONException e) { return new JSONObject(); }
@@ -205,7 +206,7 @@ public class SipService extends Service {
     static boolean control(String action) {
         SipService s = self;
         if (s == null || s.client == null || callState.isEmpty()) return false;
-        if ("hangup".equals(action)) s.client.hangup();
+        if ("hangup".equals(action)) { if (!s.takeMessage()) s.client.hangup(); }     // رد کردن هم به پیام‌گیر می‌رود
         else if ("answer".equals(action)) { s.foreground(true); s.client.answer(); }
         else if (action.matches("dtmf:[0-9*#]")) {
             if (!"active".equals(callState)) return false;
@@ -225,7 +226,17 @@ public class SipService extends Service {
         return true;
     }
 
-    private static void changed() { Telephony.REV.incrementAndGet(); Runnable r = onChange; if (r != null) r.run(); }
+    private static void changed() {
+        Telephony.REV.incrementAndGet();
+        Runnable r = onChange, p = PhoneService.screen;
+        if (r != null) r.run();
+        if (p != null) MAIN.post(p);
+    }
+
+    /** تماس SIP خود کاربر که باید در صفحه تماس دیده شود؛ نه تماسی که فقط از این گوشی رد می‌شود */
+    static boolean onScreen() { SipService s = self; return s != null && s.bridge == null && s.vm == null && !callState.isEmpty(); }
+
+    static boolean ringing() { return onScreen() && callIncoming && "ringing".equals(callState); }
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -249,7 +260,7 @@ public class SipService extends Service {
     @Override
     public int onStartCommand(Intent i, int flags, int startId) {
         String a = i == null ? null : i.getAction();
-        foreground(bridge == null && !callState.isEmpty() && !"ringing".equals(callState));
+        foreground(bridge == null && vm == null && !callState.isEmpty() && !"ringing".equals(callState));
         if (ANSWER.equals(a)) { control("answer"); return START_STICKY; }
         if (HANGUP.equals(a)) { control("hangup"); return START_STICKY; }
         SharedPreferences p = prefs(this);
@@ -263,7 +274,7 @@ public class SipService extends Service {
         sig = s;
         Events ev = new Events();
         client = new SipClient(p.getString("host", ""), p.getInt("port", 5060), p.getBoolean("tls", false), p.getString("user", ""), p.getString("pass", ""),
-                new SipClient.AudioFactory() { @Override public AudioIo create() { return bridge != null ? new SimBridge.Audio(SipService.this, bridge) : new DeviceAudio(SipService.this); } }, ev);
+                new SipClient.AudioFactory() { @Override public AudioIo create() { VoiceMail.Recorder v = vm; return bridge != null ? new SimBridge.Audio(SipService.this, bridge) : v != null ? v : new DeviceAudio(SipService.this); } }, ev);
         ev.owner = client;
         client.start();
         return START_STICKY;
@@ -298,7 +309,7 @@ public class SipService extends Service {
                     if (client == null || client != owner) return;
                     reg = s; regInfo = info;
                     if ("registered".equals(s)) SelfAdb.ensure(SipService.this);
-                    foreground(bridge == null && !callState.isEmpty() && !"ringing".equals(callState));
+                    foreground(bridge == null && vm == null && !callState.isEmpty() && !"ringing".equals(callState));
                     changed();
                 }
             });
@@ -316,9 +327,10 @@ public class SipService extends Service {
                     if (info.startsWith("transfer:")) { xfer = info; changed(); return; }
                     callState = s; callIncoming = incoming;
                     if (bridge == null) callNumber = incoming ? number : number.replaceFirst("(?<=[0-9])\\*[a-z].*", "");    // خط انتخابی جزو شماره نیست
-                    if (incoming && "ringing".equals(s)) { if (!bridge(owner)) ring(); }
+                    if (incoming && "ringing".equals(s)) { if (!bridge(owner)) { ring(); if (canTake()) MAIN.postDelayed(take, VoiceMail.seconds(SipService.this) * 1000L); } }
                     else if (bridge != null) { if ("active".equals(s) && bridge.inbound) bridge.sipAnswered(); foreground(false); }
-                    else { nm().cancel(RING_ID); foreground(true); }
+                    else if (vm != null) { nm().cancel(RING_ID); foreground(false); }
+                    else { MAIN.removeCallbacks(take); nm().cancel(RING_ID); foreground(true); ringback("ringing".equals(s), "active".equals(s)); }
                     updateProximity();
                     changed();
                 }
@@ -475,13 +487,89 @@ public class SipService extends Service {
 
     static boolean busy() { return self != null && !callState.isEmpty(); }
 
+    // ---------------------------------------------------------------- پیام‌گیر خود گوشی
+
+    /** null یعنی کاربر خودش حرف می‌زند؛ فقط روی نخ اصلی نوشته می‌شود */
+    private volatile VoiceMail.Recorder vm;
+    private final Runnable take = new Runnable() { @Override public void run() { takeMessage(); } };
+
+    private boolean canTake() {
+        return ringing() && client != null && client.direct && "phone".equals(VoiceMail.mode(this));
+    }
+
+    private boolean takeMessage() {
+        if (!canTake()) return false;
+        MAIN.removeCallbacks(take);
+        final SipClient cl = client;
+        final String number = callNumber;
+        final VoiceMail.Recorder[] me = new VoiceMail.Recorder[1];
+        me[0] = vm = new VoiceMail.Recorder(this, number, new VoiceMail.Done() {
+            @Override
+            public void hangup() { MAIN.post(new Runnable() { @Override public void run() { if (vm == me[0] && client == cl) cl.hangup(); } }); }
+
+            @Override
+            public void finished(final boolean saved) {
+                if (saved) MAIN.post(new Runnable() { @Override public void run() { messageNote(SipService.this, number, true); changed(); } });
+            }
+        });
+        nm().cancel(RING_ID);
+        cl.answer();
+        changed();
+        return true;
+    }
+
+    /** saved=false: پیام‌گیر سیم جواب داد ولی پیامی نماند؛ در گزارش گوشی این تماس بی‌پاسخ نیست، پس همین‌جا گفته شود */
+    static void messageNote(Context c, String from, boolean saved) {
+        String who = from.isEmpty() ? "شماره پنهان" : name(c, from);
+        NotificationManager m = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
+        PendingIntent open = PendingIntent.getActivity(c, 5, new Intent(c, MainActivity.class).putExtra("open", "voicemail").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), immutable());
+        if (Build.VERSION.SDK_INT >= 26) m.createNotificationChannel(new NotificationChannel(CH_VM, "پیام صوتی", NotificationManager.IMPORTANCE_DEFAULT));
+        m.notify(VM_ID, (Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH_VM) : new Notification.Builder(c)).setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(saved ? "پیام صوتی تازه" : "تماس بی‌پاسخ، بدون پیام صوتی").setContentText(who).setContentIntent(open).setAutoCancel(true).build());
+        notifyUi();
+    }
+
+    /** پیام‌گیر می‌خواهد تماس سیم را بردارد: زنگ خوردن نزد کاربران VoIP تمام شود. نادرست یعنی یکی از آن‌ها جواب داده است */
+    static boolean yieldRing() {
+        SimBridge b = self == null ? null : self.bridge;
+        return b == null || b.yieldRing();
+    }
+
+    private ToneGenerator back;
+
+    /** بوق انتظار تا طرف مقابل جواب بدهد: سرور فقط خبر زنگ خوردن را می‌دهد و صدایش با خود گوشی است */
+    @SuppressWarnings("deprecation")
+    private void ringback(boolean on, boolean talk) {
+        if (on == (back != null)) return;
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (on) {
+            try {
+                am.setMode(AudioManager.MODE_IN_COMMUNICATION);     // از گوشی کنار گوش، نه بلندگو
+                back = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70);
+                back.startTone(ToneGenerator.TONE_SUP_RINGTONE);
+                return;
+            } catch (RuntimeException e) { /* بی‌بوق ادامه می‌دهد */ }
+        }
+        if (back != null) { back.stopTone(); back.release(); back = null; }
+        if (talk) return;       // از این‌جا حالت صدا با DeviceAudio است
+        try {
+            if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else am.setSpeakerphoneOn(false);
+            am.setMode(AudioManager.MODE_NORMAL);
+        } catch (RuntimeException ignored) { }
+    }
+
     private void endCall(String why) {
+        ringback(false, false);
+        MAIN.removeCallbacks(take);
+        boolean recorded = vm != null;
+        vm = null;
         boolean bridged = bridge != null;
         if (bridged) { bridge.cancel(); bridge = null; }
-        boolean missed = !bridged && callIncoming && "missed".equals(why);
+        boolean missed = !bridged && callIncoming && (recorded || "missed".equals(why));
+        boolean incoming = callIncoming;
         String number = callNumber;
         if (!bridged && logStart > 0 && !number.isEmpty())
-            PhoneBook.sip(this, number, !callIncoming ? 2 : logTalk > 0 ? 1 : missed ? 3 : 5, logStart, logTalk > 0 ? (System.currentTimeMillis() - logTalk) / 1000 : 0);
+            PhoneBook.sip(this, number, !callIncoming ? 2 : missed ? 3 : logTalk > 0 ? 1 : 5, logStart, logTalk > 0 && !recorded ? (System.currentTimeMillis() - logTalk) / 1000 : 0);
         logStart = 0;
         callState = ""; callNumber = ""; callMuted = false; callIncoming = false;
         callEnd = why; endSeq++;
@@ -496,7 +584,7 @@ public class SipService extends Service {
     /** هنگام مکالمه با گوشی کنار گوش، صفحه خاموش شود */
     private void updateProximity() {
         if (proximity == null) return;
-        boolean want = bridge == null && !callState.isEmpty() && !(callIncoming && "ringing".equals(callState))
+        boolean want = bridge == null && vm == null && !callState.isEmpty() && !(callIncoming && "ringing".equals(callState))
                 && "earpiece".equals(DeviceAudio.route((AudioManager) getSystemService(AUDIO_SERVICE)));
         if (want && !proximity.isHeld()) proximity.acquire();
         else if (!want && proximity.isHeld()) proximity.release();
@@ -534,11 +622,11 @@ public class SipService extends Service {
 
     /** نوع «میکروفون» فقط هنگام مکالمه؛ شروع آن از پس‌زمینه مجاز نیست */
     private void foreground(boolean mic) {
-        String text = bridge != null && bridge.inbound ? "تماس ورودی سیم به کاربران VoIP وصل می‌شود" : bridge != null ? "تماس کاربر VoIP از سیم این گوشی با " + MainActivity.prettyPhone(callNumber) : !callState.isEmpty() ? "در حال مکالمه با " + name(this, callNumber)
+        String text = vm != null ? "پیام‌گیر پیام " + name(this, callNumber) + " را ضبط می‌کند" : bridge != null && bridge.inbound ? "تماس ورودی سیم به کاربران VoIP وصل می‌شود" : bridge != null ? "تماس کاربر VoIP از سیم این گوشی با " + MainActivity.prettyPhone(callNumber) : !callState.isEmpty() ? "در حال مکالمه با " + name(this, callNumber)
                 : "registered".equals(reg) ? "خط SIP وصل است" : "error".equals(reg) ? "خط SIP وصل نیست" : "در حال اتصال خط SIP…";
         Notification.Builder b = builder(CH_STATUS).setSmallIcon(R.drawable.ic_notify).setContentTitle("تماس SIP")
                 .setContentText(text).setContentIntent(openApp()).setOngoing(true);
-        if (mic || bridge != null) b.addAction(new Notification.Action.Builder(R.drawable.ic_notify, "قطع", action(HANGUP)).build());
+        if (mic || bridge != null || vm != null) b.addAction(new Notification.Action.Builder(R.drawable.ic_notify, "قطع", action(HANGUP)).build());
         Notification n = b.build();
         try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTE_ID, n, mic && Telephony.has(this, Manifest.permission.RECORD_AUDIO)
@@ -547,12 +635,21 @@ public class SipService extends Service {
         } catch (Exception e) { nm().notify(NOTE_ID, n); }
     }
 
+    private PendingIntent screen(boolean answer) {
+        return PendingIntent.getActivity(this, answer ? 4 : 3, new Intent(this, CallActivity.class).putExtra("answer", answer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), immutable());
+    }
+
     @SuppressWarnings("deprecation")
     private void ring() {
+        String who = name(this, callNumber);
+        if (who == null || who.isEmpty()) who = "شماره پنهان";
         Notification.Builder b = builder(CH_RING).setSmallIcon(R.drawable.ic_notify).setContentTitle("تماس ورودی SIP")
-                .setContentText(name(this, callNumber)).setContentIntent(openApp()).setOngoing(true)
-                .setCategory(Notification.CATEGORY_CALL).setPriority(Notification.PRIORITY_MAX)
-                .addAction(new Notification.Action.Builder(R.drawable.ic_notify, "پاسخ", action(ANSWER)).build())
+                .setContentText(who).setContentIntent(screen(false)).setFullScreenIntent(screen(false), true).setOngoing(true).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_CALL).setPriority(Notification.PRIORITY_MAX);
+        // پاسخ از راه صفحه تماس: اندروید میکروفون را به سرویسی که در پس‌زمینه شروع شود نمی‌دهد
+        if (Build.VERSION.SDK_INT >= 31) b.setContentTitle(who).setContentText("تماس ورودی SIP")
+                .setStyle(Notification.CallStyle.forIncomingCall(new android.app.Person.Builder().setName(who).setImportant(true).build(), action(HANGUP), screen(true)));
+        else b.addAction(new Notification.Action.Builder(R.drawable.ic_notify, "پاسخ", screen(true)).build())
                 .addAction(new Notification.Action.Builder(R.drawable.ic_notify, "رد", action(HANGUP)).build());
         if (Build.VERSION.SDK_INT < 26) b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)).setVibrate(new long[]{0, 900, 900});
         Notification n = b.build();

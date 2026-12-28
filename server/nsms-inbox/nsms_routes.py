@@ -16,7 +16,7 @@ import time
 
 STATUS = "/run/nsms-routes.json"
 MAX_ROUTES, MIN_PREFIX = 100, 8
-EXITS = ("ir", "direct")
+EXITS = ("ir", "vpn", "direct")     # vpn: the WireGuard interface wg-vpn, if this server has one
 DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 RESERVED = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
                                               "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3")]
@@ -81,14 +81,14 @@ class Routes:
         for r in self.load():
             s = done.get(r["dest"]) or {}
             rows.append(dict(r, ips=s.get("ips", []), error=s.get("error", ""), applied=fresh and s.get("exit") == r["exit"]))
-        return {"configured": True, "up": bool(fresh and st["up"]), "exits": st["exits"], "routes": rows}
+        return {"configured": True, "up": bool(fresh and st["up"]), "vpnUp": bool(fresh and st.get("vpnUp")), "exits": st["exits"], "routes": rows}
 
     def save(self, b):
         st = self.status()
         if not st:
             raise ValueError("تونل روی این سرور راه‌اندازی نشده")
         dest, out = clean(b.get("dest"), st["exits"].values()), b.get("exit")
-        if out not in EXITS:
+        if out not in EXITS or out not in st["exits"]:
             raise ValueError("مسیر خروج معتبر نیست")
         with self.lock:
             rows = self.load()

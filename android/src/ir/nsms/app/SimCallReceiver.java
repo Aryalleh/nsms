@@ -13,6 +13,6 @@ public class SimCallReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         if (TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(i.getAction())
-                && TelephonyManager.EXTRA_STATE_RINGING.equals(i.getStringExtra(TelephonyManager.EXTRA_STATE))) SipService.simRinging();
+                && TelephonyManager.EXTRA_STATE_RINGING.equals(i.getStringExtra(TelephonyManager.EXTRA_STATE))) { SipService.simRinging(); SimBox.ringing(c); }
     }
 }

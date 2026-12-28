@@ -90,7 +90,7 @@ final class SimBridge {
 
     static boolean alive(Context c) { try { state(c); return true; } catch (IOException e) { return false; } }
 
-    private static Socket open(Context c, String cmd) throws IOException {
+    static Socket open(Context c, String cmd) throws IOException {
         SharedPreferences p = SipService.prefs(c);
         int port = p.getInt("bridgePort", 0);
         if (port == 0) throw new IOException("no helper");
@@ -104,18 +104,18 @@ final class SimBridge {
         } catch (IOException e) { s.close(); throw e; }
     }
 
-    private static String line(InputStream in) throws IOException {
+    static String line(InputStream in) throws IOException {
         StringBuilder b = new StringBuilder();
         for (int ch; (ch = in.read()) >= 0; ) { if (ch == '\n') return b.toString(); if (b.append((char) ch).length() > 100) break; }
         throw new IOException("helper closed");
     }
 
-    private static String ask(Context c, String cmd) throws IOException {
+    static String ask(Context c, String cmd) throws IOException {
         Socket s = open(c, cmd);
         try { return line(s.getInputStream()); } finally { s.close(); }
     }
 
-    private static int state(Context c) throws IOException {
+    static int state(Context c) throws IOException {
         try { return Integer.parseInt(ask(c, "state")); } catch (NumberFormatException e) { throw new IOException("bad state"); }
     }
 
@@ -130,7 +130,14 @@ final class SimBridge {
     void cancel() { canceled = true; }
 
     /** کاربر VoIP جواب داد */
-    void sipAnswered() { sipUp = true; }
+    synchronized void sipAnswered() { sipUp = true; }
+
+    /** زنگ ورودی بی‌جواب مانده و پیام‌گیر برش می‌دارد؛ چون هنوز پاسخی داده نشده، لغو به تماس سیم دست نمی‌زند */
+    synchronized boolean yieldRing() {
+        if (!inbound || !give.isEmpty() || sipUp) return false;
+        canceled = true;
+        return true;
+    }
 
     private void runIn() {
         boolean taken = false;

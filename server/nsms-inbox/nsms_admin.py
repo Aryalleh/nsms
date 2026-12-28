@@ -203,6 +203,10 @@ class Admin:
     def op_cancel(self, b):
         return self.gw.handle("cancel", {"id": b.get("id")})
 
+    def op_phone_vm(self, b):
+        """پیام‌های صوتی روی خود گوشی؛ همان لحظه پرسیده می‌شود و این‌جا نمی‌ماند"""
+        return self.gw.mailbox(b.get("device"), "vm:sound:" + str(b["id"]) if b.get("id") else "vm:list")
+
     def op_forget_device(self, b):
         dev = str(b["device"])
         for sql in ("DELETE FROM messages WHERE device=?", "DELETE FROM jobs WHERE device=?", "DELETE FROM devices WHERE id=?"):
