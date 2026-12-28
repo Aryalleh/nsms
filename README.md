@@ -1,15 +1,33 @@
-# nsms: your own VoIP phone service, with real SIM cards
+# nsms: a cloud PBX that runs on your phones' own numbers
 
 [فارسی](README.fa.md)
 
-nsms is a self-hosted **VoIP service**. Every user gets an extension and calls over the internet, and the SIM cards of
-ordinary Android phones are the outside lines. The phones need no root, and everything runs on your own server.
+nsms is a self-hosted **cloud phone system (PBX)** built on [Asterisk](https://www.asterisk.org/). Ordinary Android phones
+connect their SIM cards to it, and every SIM becomes a line of the PBX:
+
+- **Phones use each other's numbers.** Any phone or user can call out through the SIM of another phone, wherever that phone
+  is. The person called sees the number of that SIM.
+- **Each number is an inbound line.** A call to a SIM goes to whatever you choose for that number: one extension, several,
+  a voice menu or voicemail.
+
+The phones need no root, and everything runs on your own server.
 
 ```
- SIM card ── Android phone (nsms app) ──TLS/SRTP──┐
-                                                  ├── your server: Asterisk + nsms panel
- nsms app, softphones, SIP provider ──────────────┘
+ Phone A (SIM 1, SIM 2) ──┐                               ┌── extensions: nsms app, softphones
+ Phone B (SIM 1, SIM 2) ──┼── your server: Asterisk PBX ──┤
+ SIP provider ────────────┘       + nsms web panel        └── voice menu, voicemail, group calls
+      lines (numbers)                                             who calls and answers
 ```
+
+A phone with a SIM is also an extension itself, so two phones are enough to use each other's numbers.
+
+## How a call runs
+
+| | |
+|---|---|
+| **Out** | You dial in the app and pick a line, or leave it on automatic. Asterisk checks which lines you may use and sends the call to the phone with that SIM. That phone dials, and its app joins the sound of both sides. If the line is offline or busy, the next one is tried. |
+| **In** | Somebody calls a SIM. The app on that phone reports the call to Asterisk, which looks up the target of that SIM and rings it. The SIM call is answered only when an extension, menu or voicemail answers; until then its owner can still answer on the phone. |
+| **Internal** | Extensions 201 to 299 call each other over the internet. No SIM is used. |
 
 ## What it does
 
@@ -20,7 +38,8 @@ ordinary Android phones are the outside lines. The phones need no root, and ever
 - Group calls: add up to 8 people, extensions or outside numbers
 - Call transfer, also of a running SIM call to an extension
 
-**Phone system**
+**PBX**
+- A separate inbound target for each SIM and each SIP provider
 - Voice menu (IVR), voicemail, opening hours, a target when nobody answers
 - Lines and rights for each user, and a call history
 - Everything is set in a web panel; a new user scans a QR code
@@ -37,7 +56,10 @@ The app and the server can also send and read the text messages of the SIM cards
 - Call audio through a SIM is confirmed on a **Samsung Galaxy S25** only. Other models may not allow it; there is no list
   of supported phones yet. Calls between extensions and through a SIP provider do not depend on this.
 - The app needs Android 5 or later. SIM call control and the audio helper need Android 12 or later.
-- The audio helper has to be started again after each restart of the phone.
+- The audio helper has to be started again after each restart of the phone and each update of the app.
+- A phone carries one shared SIM call at a time, and it has to be switched on and online.
+- Asterisk is not part of this repository. You install it yourself; the dialplan for it is in
+  [`server/nsms-inbox/asterisk/extensions.conf`](server/nsms-inbox/asterisk/extensions.conf).
 - The app and panel are in Persian. The technical guides are in English.
 - Calls through a SIM are charged by its operator. Check its terms and the law where you live before you share a SIM.
 
@@ -50,10 +72,12 @@ The app and the server can also send and read the text messages of the SIM cards
    This installs the panel and prints the keys. Running it again updates. It does **not** install Asterisk.
 2. **Asterisk**: set it up with [`docs/SIP-GATEWAY.md`](docs/SIP-GATEWAY.md).
 3. **App**: install [`dist/nsms.apk`](dist/nsms.apk) or build it (below). Make a user in the panel and scan its QR code in the app.
-4. **SIM lines**: on the phone with the SIM, switch on the gateway in the SIP settings and start the audio helper:
+4. **SIM lines**: in the panel, add the phone with the SIM as «گوشی سیم‌کارت» (SIM phone). On that phone, switch on the gateway in the SIP settings and start the audio helper:
    ```bash
    android/tools/bridge.sh -s SERIAL
    ```
+5. **Routes**: in the panel, choose who may call out through which line, and the target for calls coming in on each number.
+   Until you choose one, incoming calls ring every VoIP user, but not the SIM phones.
 
 ### Build the app
 
@@ -65,6 +89,17 @@ sudo apt-get install -y openjdk-17-jdk aapt dalvik-exchange zipalign apksigner a
 ```
 
 The first build makes a signing key of your own. An app signed with it cannot be installed over the official one.
+
+## What is in the repository
+
+| | |
+|---|---|
+| `android/` | The app: SIP client, SIM bridge, dialer and call screen, in plain Java with a web interface |
+| `server/nsms-inbox/` | The web panel and API (Python, no dependencies). Sets up Asterisk through its manager interface (AMI) |
+| `server/nsms-inbox/asterisk/` | The Asterisk dialplan |
+| `server/navatel-gw/` | Optional: personal Navatel numbers as lines (Node.js) |
+| `install.sh` | Installs and updates the panel |
+| `server.js`, `public/` | An old SMS web form, not needed for calls |
 
 ## Documentation
 
