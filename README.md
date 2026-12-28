@@ -101,7 +101,6 @@ The first build makes a signing key of your own. An app signed with it cannot be
 | `android/` | The app: SIP client, SIM bridge, dialer and call screen, in plain Java with a web interface |
 | `server/nsms-inbox/` | The web panel and API (Python, no dependencies). Sets up Asterisk through its manager interface (AMI) |
 | `server/nsms-inbox/asterisk/` | The Asterisk dialplan |
-| `server/navatel-gw/` | Optional add-on for one outside number provider (Node.js) |
 | `install.sh` | Installs and updates the panel |
 | `server.js`, `public/` | Old web form, no longer part of the system |
 
