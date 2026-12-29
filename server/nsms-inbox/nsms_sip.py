@@ -96,6 +96,7 @@ class Sip:
         nsms-out/<name>  = none یا فهرست خط‌ها به ترتیب؛ هر خط: <phone>، <phone>.<سیم ۱|۲> یا <trunk>
         nsms-in/<خط>     = all|none|vm|@<منو> یا فهرست کاربران و گوشی‌ها          nsms/default-out، nsms/default-in، nsms/all-users
         nsms-fmt/<trunk> = 98|+98  قالب شماره برای این ارائه‌دهنده؛ نبودن یعنی همان که گرفته شده
+        nsms-own/<98...> = <trunk>  شماره خود این خط؛ تماس کاربران با آن از سرور بیرون نمی‌رود
         nsms-ext/<201..299> = <name>      nsms-extof/<name> = <شماره داخلی>
     """
 
@@ -359,6 +360,7 @@ class Sip:
         exts = self._exts(live)
         regs = self._regs() if any(m["kind"] == "trunk" for m in meta.values()) else {}
         fmts = self._db("nsms-fmt") if any(m["kind"] == "trunk" for m in meta.values()) else {}
+        own = self._db("nsms-own") if any(m["kind"] == "trunk" for m in meta.values()) else {}
         res = []
         for name, state in live.items():
             m = meta.get(name, {})
@@ -377,6 +379,7 @@ class Sip:
             if m.get("kind") == "trunk":
                 res[-1]["trunk"] = c = json.loads(m.get("cfg") or "{}")
                 c["format"] = fmts.get(name, "")
+                c["own"] = sorted(n for n, t in own.items() if t == name)
                 if c.get("register"):
                     res[-1]["state"] = regs.get(name, "")
                     res[-1]["registered"] = regs.get(name) == "Registered"
@@ -398,6 +401,23 @@ class Sip:
         return self._db("nsms").get("default-in", "all")
 
     # ---- نوشتن
+
+    @staticmethod
+    def _own(text):
+        """شماره‌های خود یک خط، جداشده با ویرگول یا سطر تازه، همه به شکل 98... که dialplan می‌سازد"""
+        res = []
+        for x in re.split(r"[,،;\n]", str(text or "")):
+            n = "".join(str(int(c)) if c.isdecimal() else c for c in x if c not in " \t\r-()\u200c\u200e\u200f\u202a\u202c")
+            if not n:
+                continue
+            n = re.sub(r"^(\+|00)", "", n) if re.match(r"\+|00", n) else re.sub(r"^0", "98", n) if n[0] == "0" else n if n.startswith("98") else ""
+            if not re.fullmatch(r"[1-9][0-9]{7,14}", n):
+                raise SipError("شماره این خط نامعتبر است: " + x.strip()[:30] + " (مثلاً 02112345678)")
+            if n not in res:
+                res.append(n)
+        if len(res) > 20:
+            raise SipError("برای هر خط حداکثر ۲۰ شماره")
+        return res
 
     @staticmethod
     def _name(name):
@@ -527,6 +547,8 @@ class Sip:
         fmt = str((trunk or {}).get("format") or "") if cfg else ""
         if fmt not in ("", "98", "+98"):
             raise SipError("قالب شماره نامعتبر است")
+        # None یعنی دست نخورد (ورود دوباره نواتل یا پنل قدیمی)
+        own = self._own(trunk["own"]) if cfg and (trunk or {}).get("own") is not None else None
         # رمز ترانک را ارائه‌دهنده تعیین می‌کند، پس حداقل طول ندارد
         if password and not re.fullmatch(r"[!-~]{%d,64}" % (1 if cfg else 10), password) or any(c in password for c in "\"';\\"):
             raise SipError("رمز باید ۱۰ تا ۶۴ نویسه انگلیسی و بدون فاصله، گیومه، ; یا \\ باشد")
@@ -539,6 +561,10 @@ class Sip:
                 raise SipError("این نقطه پیدا نشد")
             if old and "trunk" in (old["kind"], kind) and old["kind"] != kind:
                 raise SipError("نوع ارائه‌دهنده را نمی‌توان عوض کرد؛ حذف کنید و دوباره بسازید")
+            owned = self._db("nsms-own") if own is not None else {}
+            for n in own or []:
+                if owned.get(n, name) != name and owned[n] in eps:
+                    raise SipError("شماره %s مال خط «%s» است" % (n, owned[n]))
             route = self._lines(route, eps.values(), name) if kind != "trunk" else ""
             inbound = {k: self._targets(inbound.get(k), eps.values()) for k in ("", "1", "2")}
             by = self._db("nsms-ext")
@@ -569,6 +595,13 @@ class Sip:
             self._put("nsms-user", name, kind)
             if cfg:
                 self._set("nsms-fmt", name, fmt)
+            if own is not None:
+                for n, t in owned.items():
+                    if t == name and n not in own:
+                        self._drop("nsms-own", n)
+                for n in own:
+                    if owned.get(n) != name:
+                        self._put("nsms-own", n, name)
             self._put_in(name, kind, inbound)
             self._sync_users()
             if name not in BASE and not cfg:
@@ -640,6 +673,9 @@ class Sip:
             self._drop("nsms-user", name)
             self._drop("nsms-out", name)
             self._drop("nsms-fmt", name)
+            for n, t in self._db("nsms-own").items():
+                if t == name:
+                    self._drop("nsms-own", n)
             self._put_in(name, "user", {})
             self._sync_users()
             for fam, k, v in self._target_keys():                      # کاربر حذف‌شده از فهرست زنگ خوردن هم برود
