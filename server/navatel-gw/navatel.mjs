@@ -49,7 +49,7 @@ class NavCall extends EventEmitter {
     const sdp = this.pc.localDescription?.sdp || '', h = /^a=candidate:\S+ 1 udp \d+ ([\d.]+) (\d+) typ host/im.exec(sdp);
     return h ? sdp.replace(/^m=audio 9 /m, `m=audio ${h[2]} `).replace(/^c=IN IP4 0\.0\.0\.0/m, 'c=IN IP4 ' + h[1]).replace(/^a=rtcp:9 IN IP4 0\.0\.0\.0/m, `a=rtcp:${h[2]} IN IP4 ${h[1]}`).replace(/^a=ice-options:trickle\r\n/m, '') : sdp;
   }
-  async remote(type, sdp) { this.pts = media(sdp); await this.pc.setRemoteDescription({ type, sdp }); }
+  async remote(type, sdp) { this.pts = media(sdp); await this.pc.setRemoteDescription({ type, sdp: withMid(sdp) }); }
 
   /** the header is written here and not by the library, which knows only one payload type and would send key presses as sound */
   sendAudio({ kind, payload, marker, ts }) {
@@ -158,6 +158,12 @@ class NavCall extends EventEmitter {
     setTimeout(() => this.acc.calls.delete(this.callId), 5000).unref();
     this.emit('ended', status);
   }
+}
+
+/** Navatel's offers may come without a=mid, and the library refuses a line that has none */
+function withMid(sdp) {
+  let n = 0;
+  return sdp.split(/^(?=m=)/m).map((part) => !part.startsWith('m=') ? part : (n++, /^a=mid:/m.test(part) ? part : part.replace(/\r?\n?$/, `\r\na=mid:${n - 1}\r\n`))).join('');
 }
 
 /** duration of a key press (RFC 4733) in another clock */

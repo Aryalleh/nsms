@@ -2,6 +2,10 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## Navatel service (2026-12-29, server only)
+
+- Incoming calls to a number with SMS login were refused before any phone rang, because Navatel's offer has no `a=mid` line. The service now adds it
+
 ## 4.34 (2026-12-28, app and server; confirmed on the phone)
 
 - Voicemail is only on the phone, for SIP and now also for SIM calls. The voicemail of one user on the server (4.32) is removed. SIM calls need the sound helper
