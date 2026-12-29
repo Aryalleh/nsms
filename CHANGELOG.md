@@ -5,6 +5,7 @@ Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together 
 ## Navatel service (2026-12-29, server only)
 
 - Incoming calls to a number with SMS login were refused before any phone rang, because Navatel's offer has no `a=mid` line. The service now adds it
+- A call to the number of one of our own provider lines stays on the server and goes to that line's target (`nsms-own/<number>` in AstDB, set by hand for now). Navatel ends an answered call between two numbers of ours after about 15 seconds and never tells the caller it was answered
 
 ## 4.34 (2026-12-28, app and server; confirmed on the phone)
 
