@@ -1,0 +1,20 @@
+# nsms-bridge default config.
+# Narrowband telephony audio: 16 kHz mono both directions (resamples cleanly to
+# the 8 kHz G.711 used by the SIP side in a later stage).
+
+# --- USB Audio Class device ---
+CONFIG_UAC_SAMPLE_RATE=16000
+CONFIG_UAC_MIC_CHANNEL_NUM=1
+CONFIG_UAC_SPEAKER_CHANNEL_NUM=1
+CONFIG_UAC_MIC_BIT_RESOLUTION=16
+CONFIG_UAC_SPEAKER_BIT_RESOLUTION=16
+
+# --- TinyUSB: run the S3 as a USB *device* on the native OTG port ---
+CONFIG_TINYUSB_RHPORT_FS=y
+
+# --- Log over the UART, not USB (USB is busy being the sound card) ---
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# --- A little PSRAM headroom helps the audio buffers / later SIP stage ---
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y

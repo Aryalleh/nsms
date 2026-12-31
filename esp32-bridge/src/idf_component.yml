@@ -1,0 +1,7 @@
+## ESP-IDF managed components for the nsms-bridge.
+## usb_device_uac turns the S3 into a USB Audio Class device (mic + speaker)
+## and hands us the PCM: output_cb = audio the phone plays to us (call downlink),
+## input_cb = audio we send to the phone (our voice into the call).
+dependencies:
+  idf: ">=5.1"
+  espressif/usb_device_uac: "^1.1.0"
