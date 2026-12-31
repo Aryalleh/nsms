@@ -16,6 +16,7 @@ and gives the phone the received messages. The phone only knows APP_KEY, never t
                     body: {"limit", "offset", "from_timestamp", "to_timestamp"}  (unix seconds)
                     reply: the panel's JSON, {"data": {"all_count", "messages": [...]}, "status": 200}
     POST /gw/<op>   phone gateway: SMS through another phone's SIMs, see nsms_gateway.py
+    /web/...        web app for iPhones: calls in the browser and notifications, see nsms_web.py
     GET  /admin      web admin panel (only when ADMIN_PASSWORD is set), see nsms_admin.py
     GET  /health    {"ok": true, "token_expires": <unix or null>}
 
@@ -196,7 +197,7 @@ def _clean_body(raw):
     return out
 
 
-def make_handler(panel, app_key, gateway, admin=None, line=None):
+def make_handler(panel, app_key, gateway, admin=None, line=None, web=None):
     key = app_key.encode()
 
     class Handler(BaseHTTPRequestHandler):
@@ -222,14 +223,29 @@ def make_handler(panel, app_key, gateway, admin=None, line=None):
         def do_GET(self):
             if self._path() == "/health":
                 return self._send(200, {"ok": True, "token_expires": panel.token_exp() if panel else None})
+            if web and (self._path() + "/").startswith("/web/"):
+                return self._web(lambda: web.get(self, self._path()))
+            if web and self.path.startswith("/wake?"):         # without /nsms, so never through Caddy
+                return self._web(lambda: web.wake(self))
             if admin and self._path() == "/admin":
                 return admin.page(self)
             if admin and self._path() in admin.fonts:
                 return admin.font(self, self._path())
             self._send(404, {"status": 404, "message": "not found"})
 
+        def _web(self, f):
+            try:
+                f()
+            except (ValueError, TypeError, KeyError, AttributeError) as e:
+                self._send(400, {"message": "bad request: %s" % e})
+            except SipError as e:
+                log.warning("web app: %s", e)
+                self._send(502, {"message": "SIP server unreachable"})
+
         def do_POST(self):
             path = self._path()
+            if web and path.startswith("/web/"):
+                return self._web(lambda: web.post(self, path[5:]))
             if admin and path.startswith("/admin/api/"):
                 return admin.api(self, path[len("/admin/api/"):])
             if path == "/sip/contacts" and admin and admin.sip:
@@ -397,7 +413,7 @@ def main():
         pass
     if admin_pw and len(admin_pw) < MIN_PW:
         raise SystemExit("ADMIN_PASSWORD is too short (use at least %d characters)" % MIN_PW)
-    sip = voice = None
+    sip = voice = web = None
     if os.environ.get("AMI_PASS"):
         from nsms_sip import Ami, Sip
         ami = Ami(os.environ.get("AMI_HOST", "127.0.0.1"), os.environ.get("AMI_PORT", "5038"),
@@ -412,11 +428,13 @@ def main():
         }, gateway.rows)
         from nsms_voice import Voice
         voice = Voice(sip, os.environ.get("VOICE_DIR", "/var/lib/nsms-voice"))
+        from nsms_web import Web
+        web = Web(sip, gateway.rows, state_dir, "https://" + (os.environ.get("SIP_PUB_HOST") or "github.com/Aryalleh/nsms"))
     admin = Admin(admin_pw, gateway, panel, line, pw_file, sip, voice, Routes(os.path.join(state_dir, "routes.json")),
                   Navatel(os.environ["NAVATEL_KEY"]) if os.environ.get("NAVATEL_KEY") else None) if admin_pw else None
     host, port = os.environ.get("LISTEN_HOST", "127.0.0.1"), int(os.environ.get("LISTEN_PORT", "8091"))
     log.info("listening on %s:%d", host, port)
-    ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin, line)).serve_forever()
+    ThreadingHTTPServer((host, port), make_handler(panel, app_key, gateway, admin, line, web)).serve_forever()
 
 
 if __name__ == "__main__":

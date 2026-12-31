@@ -16,7 +16,6 @@ import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.RingtoneManager;
-import android.media.ToneGenerator;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -29,6 +28,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import ir.nsms.app.sip.AudioIo;
+import ir.nsms.app.sip.CallSound;
 import ir.nsms.app.sip.DeviceAudio;
 import ir.nsms.app.sip.SipClient;
 
@@ -56,6 +56,7 @@ public class SipService extends Service {
     private SipClient client;
     private String sig = "";
     private SimBridge bridge;
+    private CallSound sound;
     private PowerManager.WakeLock wake, proximity;
 
     // ---------------------------------------------------------------- settings
@@ -207,7 +208,7 @@ public class SipService extends Service {
         SipService s = self;
         if (s == null || s.client == null || callState.isEmpty()) return false;
         if ("hangup".equals(action)) { if (!s.takeMessage()) s.client.hangup(); }     // رد کردن هم به پیام‌گیر می‌رود
-        else if ("answer".equals(action)) { s.foreground(true); s.client.answer(); }
+        else if ("answer".equals(action)) { s.foreground(true); if (ringing()) s.sound.talk(); s.client.answer(); }
         else if (action.matches("dtmf:[0-9*#]")) {
             if (!"active".equals(callState)) return false;
             s.client.key(action.charAt(5));
@@ -218,7 +219,7 @@ public class SipService extends Service {
         }
         else if ("mute".equals(action) || "unmute".equals(action)) { callMuted = "mute".equals(action); s.client.setMuted(callMuted); changed(); }
         else {
-            boolean ok = DeviceAudio.setRoute((AudioManager) s.getSystemService(AUDIO_SERVICE), action);
+            boolean ok = onScreen() && s.sound.route(action);
             s.updateProximity();
             changed();
             return ok;
@@ -247,6 +248,7 @@ public class SipService extends Service {
     public void onCreate() {
         super.onCreate();
         self = this;
+        sound = new CallSound(this, new Runnable() { @Override public void run() { updateProximity(); changed(); } });
         channels();
         foreground(false);
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -274,7 +276,7 @@ public class SipService extends Service {
         sig = s;
         Events ev = new Events();
         client = new SipClient(p.getString("host", ""), p.getInt("port", 5060), p.getBoolean("tls", false), p.getString("user", ""), p.getString("pass", ""),
-                new SipClient.AudioFactory() { @Override public AudioIo create() { VoiceMail.Recorder v = vm; return bridge != null ? new SimBridge.Audio(SipService.this, bridge) : v != null ? v : new DeviceAudio(SipService.this); } }, ev);
+                new SipClient.AudioFactory() { @Override public AudioIo create() { VoiceMail.Recorder v = vm; return bridge != null ? new SimBridge.Audio(SipService.this, bridge) : v != null ? v : new DeviceAudio(); } }, ev);
         ev.owner = client;
         client.start();
         return START_STICKY;
@@ -327,10 +329,10 @@ public class SipService extends Service {
                     if (info.startsWith("transfer:")) { xfer = info; changed(); return; }
                     callState = s; callIncoming = incoming;
                     if (bridge == null) callNumber = incoming ? number : number.replaceFirst("(?<=[0-9])\\*[a-z].*", "");    // خط انتخابی جزو شماره نیست
-                    if (incoming && "ringing".equals(s)) { if (!bridge(owner)) { ring(); if (canTake()) MAIN.postDelayed(take, VoiceMail.seconds(SipService.this) * 1000L); } }
+                    if (incoming && "ringing".equals(s)) { if (!bridge(owner)) { sound.hold(); ring(); if (canTake()) MAIN.postDelayed(take, VoiceMail.seconds(SipService.this) * 1000L); } }
                     else if (bridge != null) { if ("active".equals(s) && bridge.inbound) bridge.sipAnswered(); foreground(false); }
                     else if (vm != null) { nm().cancel(RING_ID); foreground(false); }
-                    else { MAIN.removeCallbacks(take); nm().cancel(RING_ID); foreground(true); ringback("ringing".equals(s), "active".equals(s)); }
+                    else { MAIN.removeCallbacks(take); nm().cancel(RING_ID); foreground(true); sound.talk(); if ("active".equals(s)) sound.stopTone(); else sound.waiting("ringing".equals(s)); }
                     updateProximity();
                     changed();
                 }
@@ -513,6 +515,7 @@ public class SipService extends Service {
             }
         });
         nm().cancel(RING_ID);
+        sound.end();        // پیام‌گیر صدای گوشی را لازم ندارد
         cl.answer();
         changed();
         return true;
@@ -535,31 +538,8 @@ public class SipService extends Service {
         return b == null || b.yieldRing();
     }
 
-    private ToneGenerator back;
-
-    /** بوق انتظار تا طرف مقابل جواب بدهد: سرور فقط خبر زنگ خوردن را می‌دهد و صدایش با خود گوشی است */
-    @SuppressWarnings("deprecation")
-    private void ringback(boolean on, boolean talk) {
-        if (on == (back != null)) return;
-        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (on) {
-            try {
-                am.setMode(AudioManager.MODE_IN_COMMUNICATION);     // از گوشی کنار گوش، نه بلندگو
-                back = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70);
-                back.startTone(ToneGenerator.TONE_SUP_RINGTONE);
-                return;
-            } catch (RuntimeException e) { /* بی‌بوق ادامه می‌دهد */ }
-        }
-        if (back != null) { back.stopTone(); back.release(); back = null; }
-        if (talk) return;       // از این‌جا حالت صدا با DeviceAudio است
-        try {
-            if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else am.setSpeakerphoneOn(false);
-            am.setMode(AudioManager.MODE_NORMAL);
-        } catch (RuntimeException ignored) { }
-    }
-
     private void endCall(String why) {
-        ringback(false, false);
+        sound.end();
         MAIN.removeCallbacks(take);
         boolean recorded = vm != null;
         vm = null;

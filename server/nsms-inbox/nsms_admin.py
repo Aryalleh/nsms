@@ -301,7 +301,7 @@ class Admin:
     def op_sip_save(self, b):
         return self._sip(lambda s: s.save, b.get("name"), b.get("label"), str(b.get("kind") or "user"),
                          b.get("password"), str(b.get("route") or ""), bool(b.get("create")), b.get("ext"),
-                         b.get("inbound"), b.get("trunk"))
+                         b.get("inbound"), b.get("trunk"), web=bool(b.get("web")))
 
     def op_sip_default(self, b):
         self._sip(lambda s: s.set_default, b.get("out"), b.get("in"))

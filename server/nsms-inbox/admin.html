@@ -105,9 +105,9 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 14px;
 <fieldset id="def-in"><legend>تماس ورودی به چه کسی زنگ بخورد</legend></fieldset><button class="btn p">ذخیره</button></form></section>
 <section class="card flush"><div class="hd"><div><h2>کاربران، گوشی‌ها و ارائه‌دهندگان</h2><small id="sip-count"></small></div><button class="btn p" id="sip-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>افزودن</button></div><div id="sip-eps"></div></section>
 <section class="card"><div class="hd"><h2>اطلاعات سرور</h2></div><dl id="sip-info"></dl></section></div>
-<div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۳ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
+<div class="col"><section class="card" id="sip-made" hidden><h2 id="made-title"></h2><p class="dim">رمز فقط همین یک بار نشان داده می‌شود.</p><label>راه اتصال<select id="made-tr"><option value="tls">اینترنت، رمزنگاری‌شده (TLS)</option><option value="udp">تیل‌اسکیل (UDP)</option></select></label><dl id="made-data"></dl><div class="qr" id="made-qr"></div><p class="dim" id="made-web" hidden>با دوربین آیفون این کد را اسکن کنید و در Safari باز کنید؛ راهنمای نصب همان‌جاست.</p><p class="dim" id="made-app">در اپ nsms، «دستگاه‌ها» و «اسکن QR» را بزنید (نسخه ۴٫۱۳ به بعد). در نرم‌افزارهای دیگر، همین مشخصات را دستی وارد کنید.</p><button class="btn w" id="made-ok">یادداشت کردم</button></section>
 <section class="card"><form id="f-sip"><div><h2 id="sf-title"></h2><small id="sf-sub"></small></div>
-<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="phone">گوشی سیم‌کارت (تماس ورودی و خروجی)</option><option value="trunk">ارائه‌دهنده SIP دلخواه (ترانک)</option><option value="nava" hidden>نواتل با کد پیامکی (شماره شخصی)</option></select></label>
+<label>نوع<select id="sf-kind"><option value="user">کاربر VoIP (نرم‌افزار تلفن)</option><option value="web">آیفون یا مرورگر (آزمایشی)</option><option value="phone">گوشی سیم‌کارت (تماس ورودی و خروجی)</option><option value="trunk">ارائه‌دهنده SIP دلخواه (ترانک)</option><option value="nava" hidden>نواتل با کد پیامکی (شماره شخصی)</option></select></label>
 <label>نام نمایشی<input id="sf-label" maxlength="40" placeholder="مثلاً لپ‌تاپ"></label>
 <label id="sf-name-l">نام کاربری<input id="sf-name" dir="ltr" maxlength="30" required autocapitalize="none" autocomplete="off" pattern="[a-z][a-z0-9_\-]+" title="حروف کوچک انگلیسی، عدد، - و _" placeholder="laptop"></label>
 <label id="sf-ext-l">شماره داخلی<input id="sf-ext" dir="ltr" inputmode="numeric" maxlength="3" pattern="2[0-9][1-9]|2[1-9]0" title="از 201 تا 299" placeholder="201"><small>۲۰۱ تا ۲۹۹؛ خالی بگذارید تا خودکار داده شود.</small></label>
@@ -397,7 +397,7 @@ function kindUi() {
   $('#nv-phone').disabled = !!otp || !!navaRef; $('#nv-code-l').hidden = !navaRef;
   $('#nv-go').textContent = navaRef ? (otp ? 'ورود' : 'ورود و ساخت خط') : otp ? 'ورود دوباره با پیامک' : 'فرستادن کد'; $('#nv-go').classList.toggle('p', nava || !!navaRef);
   $('#nv-note').textContent = otp ? NAVA[sipData.endpoints.find((e) => e.name === editing).login] || '' : 'با شماره خودتان وارد می‌شوید، مثل خود اپ نواتل. رمز SIP لازم نیست.';
-  $('#sf-in').hidden = k === 'user' || nava; $('#sf-in1').hidden = $('#sf-in2').hidden = k !== 'phone';
+  $('#sf-in').hidden = k === 'user' || k === 'web' || nava; $('#sf-in1').hidden = $('#sf-in2').hidden = k !== 'phone';
   $('#sf-ext-l').hidden = k === 'trunk' || nava || base; $('#tr-host').required = k === 'trunk' && !otp;
   $('#sf-pass-h').textContent = editing ? 'خالی بماند، رمز عوض نمی‌شود.' : k === 'trunk' ? 'رمزی که ارائه‌دهنده به شما داده است.' : 'خالی بگذارید تا سرور یک رمز قوی بسازد.';
 }
@@ -451,7 +451,7 @@ function sipForm(e) {
   editing = e ? e.name : '';
   $('#sf-title').textContent = e ? 'ویرایش ' + epName(e) : 'افزودن کاربر یا گوشی';
   $('#sf-sub').textContent = e && e.base ? 'نقطه پایه؛ نام و رمزش روی سرور تنظیم شده' : '';
-  $('#sf-kind').value = e ? e.kind : 'user'; $('#sf-kind').disabled = !!(e && (e.base || e.kind === 'trunk'));
+  $('#sf-kind').value = e ? (e.web ? 'web' : e.kind) : 'user'; $('#sf-kind').disabled = !!(e && (e.base || e.web || e.kind === 'trunk'));
   $('#sf-label').value = e ? e.label : ''; $('#sf-name').value = editing; $('#sf-name').disabled = !!e;
   $('#sf-ext').value = e ? e.ext : ''; 
   $('#sf-pass').value = ''; $('#sf-pass-l').hidden = !!(e && e.base);
@@ -471,9 +471,14 @@ function made(r) {
   const i = sipData.info, di = (t, v) => el('div', {}, el('dt', { textContent: t }), el('dd', {}, el('bdi', { textContent: v })));
   const pub = !!i.pub_host && $('#made-tr').value === 'tls', host = pub ? i.pub_host : i.ts_host, port = pub ? i.port_tls : i.port_udp;
   madeUser = r; $('#made-tr').disabled = !i.pub_host;
+  $('#made-tr').parentNode.hidden = $('#made-app').hidden = !!r.web; $('#made-web').hidden = !r.web;
   $('#made-title').textContent = `مشخصات «${r.name}»`;
   $('#made-data').replaceChildren(di('سرور', host), di('پورت', `${port} (${pub ? 'TLS' : 'UDP'})`), di('نام کاربری', r.name), di('شماره داخلی', r.ext || '—'), di('رمز', r.password));
-  drawQr('#made-qr', 'nsms://s?h=' + encodeURIComponent(host) + '&p=' + port + (pub ? '&t=tls' : '') + '&u=' + encodeURIComponent(r.name) + '&w=' + encodeURIComponent(r.password) + (r.kind === 'phone' ? '&g=1' : ''));
+  if (r.web) {        // بخش بعد از # به سرور فرستاده نمی‌شود
+    const link = location.origin + '/nsms/web/';
+    $('#made-data').replaceChildren(di('نشانی', link), di('نام کاربری', r.name), di('شماره داخلی', r.ext || '—'), di('رمز', r.password));
+    drawQr('#made-qr', link + '#u=' + encodeURIComponent(r.name) + '&w=' + encodeURIComponent(r.password));
+  } else drawQr('#made-qr', 'nsms://s?h=' + encodeURIComponent(host) + '&p=' + port + (pub ? '&t=tls' : '') + '&u=' + encodeURIComponent(r.name) + '&w=' + encodeURIComponent(r.password) + (r.kind === 'phone' ? '&g=1' : ''));
   $('#sip-made').hidden = false;
 }
 function unmade() { madeUser = null; $('#sip-made').hidden = true; $('#made-data').replaceChildren(); $('#made-qr').replaceChildren(); }
@@ -499,9 +504,9 @@ $('#sf-nava').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.pr
 $('#tr-transport').addEventListener('change', () => { const p = $('#tr-port'), tls = $('#tr-transport').value === 'tls'; p.placeholder = tls ? '5061' : '5060'; if (p.value === (tls ? '5060' : '5061')) p.value = ''; });
 $('#f-def').addEventListener('submit', run(async () => { await api('sip_default', { out: sipData.default_out, in: targetOf($('#def-in')) }); say('ذخیره شد'); document.activeElement.blur(); await sip(); }));
 $('#f-sip').addEventListener('submit', run(async () => {
-  const b = $('#sf-save'), kind = $('#sf-kind').value; b.disabled = true;
+  const b = $('#sf-save'), web = $('#sf-kind').value === 'web', kind = web ? 'user' : $('#sf-kind').value; b.disabled = true;
   try {
-    const r = await api('sip_save', { create: !editing, name: $('#sf-name').value.trim(), label: $('#sf-label').value, kind, password: $('#sf-pass').value, ext: $('#sf-ext').value.trim(), route: kind === 'trunk' ? '' : routeOf($('#sf-out')),
+    const r = await api('sip_save', { create: !editing, name: $('#sf-name').value.trim(), label: $('#sf-label').value, kind, web, password: $('#sf-pass').value, ext: $('#sf-ext').value.trim(), route: kind === 'trunk' ? '' : routeOf($('#sf-out')),
       inbound: kind === 'user' ? {} : { '': targetOf($('#sf-in')), ...(kind === 'phone' ? { 1: targetOf($('#sf-in1')), 2: targetOf($('#sf-in2')) } : {}) },
       trunk: kind !== 'trunk' ? null : { host: $('#tr-host').value, port: $('#tr-port').value, transport: $('#tr-transport').value, user: $('#tr-user').value, caller: $('#tr-caller').value, format: $('#tr-format').value, register: $('#tr-register').checked, own: $('#tr-own').value } });
     say('ذخیره شد'); await sip(); sipForm(null);

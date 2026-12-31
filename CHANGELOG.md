@@ -2,6 +2,15 @@
 
 Dates are 2026-12-23 unless noted. Versions 4.9 to 4.12 were committed together (`c2a107f`).
 
+## 4.35 (2026-12-29, app only; not yet tried on a phone)
+
+SIP and extension calls, from a test user's report. SIM calls are handled by Android and did not change.
+
+- Music of other apps stops as soon as a call is dialled or rings, not only after the answer, and continues after the call
+- A connected Bluetooth headset is used from the start of an outgoing call, so the ringing tone is heard there too, and when an incoming call is answered. A headset connected during a call takes over. A choice made by hand stays; a wired headset goes first; watches are ignored
+- The ringing tone no longer depends on Android's tone generator, which does not count as a running call and could lose the route after a few seconds
+- Android 6 to 11: Bluetooth can be chosen in SIP calls
+
 ## Navatel service (2026-12-29, server only)
 
 - Incoming calls to a number with SMS login were refused before any phone rang, because Navatel's offer has no `a=mid` line. The service now adds it

@@ -96,6 +96,7 @@ class Sip:
         nsms-out/<name>  = none یا فهرست خط‌ها به ترتیب؛ هر خط: <phone>، <phone>.<سیم ۱|۲> یا <trunk>
         nsms-in/<خط>     = all|none|vm|@<منو> یا فهرست کاربران و گوشی‌ها          nsms/default-out، nsms/default-in، nsms/all-users
         nsms-fmt/<trunk> = 98|+98  قالب شماره برای این ارائه‌دهنده؛ نبودن یعنی همان که گرفته شده
+        nsms-web/<name>  = 1  کاربر آیفون یا مرورگر: WebRTC، و تماس ورودی با اعلان بیدارش می‌کند
         nsms-own/<98...> = <trunk>  شماره خود این خط؛ تماس کاربران با آن از سرور بیرون نمی‌رود
         nsms-ext/<201..299> = <name>      nsms-extof/<name> = <شماره داخلی>
     """
@@ -105,6 +106,7 @@ class Sip:
         self.lock = threading.RLock()
         self.fails = {}
         if rows:
+            rows("CREATE TABLE IF NOT EXISTS web_push(endpoint TEXT PRIMARY KEY, user TEXT, p256dh TEXT, auth TEXT, created REAL)")
             rows("CREATE TABLE IF NOT EXISTS sip_users(name TEXT PRIMARY KEY, label TEXT, kind TEXT, created REAL)")
             if "cfg" not in {c["name"] for c in rows("PRAGMA table_info(sip_users)")}:
                 rows("ALTER TABLE sip_users ADD COLUMN cfg TEXT")      # تنظیمات ترانک، بدون رمز
@@ -149,6 +151,9 @@ class Sip:
                 if all(o["id"] != i for o in out):
                     out.append({"id": i, "label": e["label"] or n, "sim": int(s or 0), "online": e["registered"]})
         return out
+
+    def is_web(self, name):
+        return self._db("nsms-web").get(name) == "1"
 
     def _drop(self, family, key):
         self.ami.command("database del %s %s" % (family, key))
@@ -358,6 +363,7 @@ class Sip:
         live, out, inb = self._live(), self._db("nsms-out"), self._db("nsms-in")
         meta = {r["name"]: r for r in self.rows("SELECT name,label,kind,cfg FROM sip_users")} if self.rows else {}
         exts = self._exts(live)
+        webs = self._db("nsms-web")
         regs = self._regs() if any(m["kind"] == "trunk" for m in meta.values()) else {}
         fmts = self._db("nsms-fmt") if any(m["kind"] == "trunk" for m in meta.values()) else {}
         own = self._db("nsms-own") if any(m["kind"] == "trunk" for m in meta.values()) else {}
@@ -375,6 +381,7 @@ class Sip:
                 "route": out.get(name, ""),
                 "inbound": {k: inb.get(name + ("." + k if k else ""), "") for k in ("", "1", "2")},
                 "base": name in BASE,
+                "web": webs.get(name) == "1",
             })
             if m.get("kind") == "trunk":
                 res[-1]["trunk"] = c = json.loads(m.get("cfg") or "{}")
@@ -527,7 +534,7 @@ class Sip:
         acts = [] if create else [("DelCat", name, None, None)]
         self.ami.update_config(MANAGED_FILE, acts + [("NewCat", name, None, None)] + [("Append", name, k, v) for k, v in kv])
 
-    def save(self, name, label="", kind="user", password="", route="", create=False, ext="", inbound=None, trunk=None, otp=None):
+    def save(self, name, label="", kind="user", password="", route="", create=False, ext="", inbound=None, trunk=None, otp=None, web=False):
         """ساخت یا ویرایش؛ هنگام ساخت، رمزِ خالی یعنی خود سرور رمز قوی بسازد. رمز فقط همین‌جا برگردانده می‌شود."""
         name = self._name(name)
         label = " ".join(str(label or "").split())[:40]
@@ -565,6 +572,9 @@ class Sip:
             for n in own or []:
                 if owned.get(n, name) != name and owned[n] in eps:
                     raise SipError("شماره %s مال خط «%s» است" % (n, owned[n]))
+            web = bool(web) if create else old["web"]       # رمزنگاری تماسش فرق دارد، پس بعداً عوض نمی‌شود
+            if web and kind != "user":
+                raise SipError("نوع کاربر آیفون یا مرورگر را نمی‌توان عوض کرد؛ حذف کنید و دوباره بسازید")
             route = self._lines(route, eps.values(), name) if kind != "trunk" else ""
             inbound = {k: self._targets(inbound.get(k), eps.values()) for k in ("", "1", "2")}
             by = self._db("nsms-ext")
@@ -587,12 +597,13 @@ class Sip:
                     self._write_trunk(name, cfg, password, create)
                     password = ""
                 else:
-                    self._write(name, kind, password, create)
+                    self._write(name, kind, password, create, web)
             if self.rows:
                 self.rows("INSERT INTO sip_users(name,label,kind,created,cfg) VALUES(?,?,?,?,?) "
                           "ON CONFLICT(name) DO UPDATE SET label=excluded.label, kind=excluded.kind, cfg=excluded.cfg",
                           (name, label, kind, time.time(), json.dumps(cfg) if cfg else None))
             self._put("nsms-user", name, kind)
+            self._set("nsms-web", name, "1" if web else "")
             if cfg:
                 self._set("nsms-fmt", name, fmt)
             if own is not None:
@@ -615,23 +626,24 @@ class Sip:
                 self._put("nsms-out", name, route)
             else:
                 self._drop("nsms-out", name)
-        return {"name": name, "password": password, "ext": ext}
+        return {"name": name, "password": password, "ext": ext, "web": web}
 
-    def _write(self, name, kind, password, create):
+    def _write(self, name, kind, password, create, web=False):
+        many = "1" if kind == "phone" or web else "3"
         ctx = "from-gateway" if kind == "phone" else "from-internal"
         if not create:
-            acts = [("Update", name, "endpoint/context", ctx), ("Update", name, "aor/max_contacts", "1" if kind == "phone" else "3")]
+            acts = [("Update", name, "endpoint/context", ctx), ("Update", name, "aor/max_contacts", many)]
             if password:
                 acts.append(("Update", name, "inbound_auth/password", password))
         else:
             acts = [("NewCat", name, None, None)] + [("Append", name, k, v) for k, v in (
                 ("type", "wizard"), ("accepts_registrations", "yes"), ("accepts_auth", "yes"),
                 ("inbound_auth/username", name), ("inbound_auth/password", password),
-                ("endpoint/context", ctx), ("endpoint/disallow", "all"), ("endpoint/allow", "ulaw,alaw"),
+                ("endpoint/context", ctx), ("endpoint/disallow", "all"), ("endpoint/allow", "opus,alaw,ulaw" if web else "ulaw,alaw"),
                 ("endpoint/direct_media", "no"), ("endpoint/rtp_symmetric", "yes"), ("endpoint/force_rport", "yes"),
-                ("endpoint/rewrite_contact", "yes"), ("endpoint/media_encryption", "sdes"),
-                ("endpoint/media_encryption_optimistic", "yes"),
-                ("aor/max_contacts", "1" if kind == "phone" else "3"), ("aor/remove_existing", "yes"),
+                ("endpoint/rewrite_contact", "yes"), *([("endpoint/webrtc", "yes")] if web else
+                                                        [("endpoint/media_encryption", "sdes"), ("endpoint/media_encryption_optimistic", "yes")]),
+                ("aor/max_contacts", many), ("aor/remove_existing", "yes"),
                 ("aor/qualify_frequency", "30"))]
         self.ami.update_config(MANAGED_FILE, acts)
 
@@ -685,5 +697,7 @@ class Sip:
                 if n == name:
                     self._drop("nsms-ext", e)
             self._drop("nsms-extof", name)
+            self._drop("nsms-web", name)
             if self.rows:
+                self.rows("DELETE FROM web_push WHERE user=?", (name,))
                 self.rows("DELETE FROM sip_users WHERE name=?", (name,))

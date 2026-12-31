@@ -3,7 +3,6 @@
 // Required Notice: keep this header in all copies. Noncommercial use only; see LICENSE and NOTICE. [id: b98f84d3-fbe7-4c75-8d01-e575aa4e64d4]
 package ir.nsms.app.sip;
 
-import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -16,20 +15,14 @@ import android.os.Build;
 import java.util.ArrayList;
 import java.util.List;
 
-/** میکروفون و بلندگوی همین گوشی برای تماس SIP */
+/** میکروفون و بلندگوی همین گوشی برای تماس SIP؛ حالت صدا، موزیک و مسیر با CallSound است */
 public final class DeviceAudio implements AudioIo {
     private static final int RATE = 8000;
-    private final AudioManager am;
     private volatile AudioRecord rec;
     private volatile AudioTrack trk;
 
-    public DeviceAudio(Context c) { am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE); }
-
-    @SuppressWarnings("deprecation")
     @Override
     public void open() {
-        try { am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT); } catch (Exception ignored) { }
-        try { am.setMode(AudioManager.MODE_IN_COMMUNICATION); } catch (Exception ignored) { }
         int out = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioTrack t = new AudioTrack(
                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -68,16 +61,12 @@ public final class DeviceAudio implements AudioIo {
         else t.write(pcm, 0, len);
     }
 
-    @SuppressWarnings("deprecation")
     @Override
     public void close() {
         AudioRecord r = rec; rec = null;
         AudioTrack t = trk; trk = null;
         if (r != null) { try { r.stop(); } catch (Exception ignored) { } r.release(); }
         if (t != null) { try { t.stop(); } catch (Exception ignored) { } t.release(); }
-        try { if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else { am.stopBluetoothSco(); am.setBluetoothScoOn(false); am.setSpeakerphoneOn(false); } } catch (Exception ignored) { }
-        try { am.setMode(AudioManager.MODE_NORMAL); } catch (Exception ignored) { }
-        try { am.abandonAudioFocus(null); } catch (Exception ignored) { }
     }
 
     // ---- مسیر صدا: earpiece | speaker | bluetooth | wired
@@ -92,15 +81,31 @@ public final class DeviceAudio implements AudioIo {
         }
     }
 
+    /** ساعت هم خودش را هدست معرفی می‌کند؛ تماس نباید سر از آن درآورد */
+    private static boolean watch(AudioDeviceInfo d) {
+        return String.valueOf(d.getProductName()).toLowerCase(java.util.Locale.ROOT).contains("watch");
+    }
+
+    /** دستگاه‌های خروجی برای اندروید ۶ تا ۱۱ */
+    private static boolean has(AudioManager am, String route) {
+        if (Build.VERSION.SDK_INT < 23) return false;
+        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (kind(d.getType()).equals(route) && !watch(d)) return true;
+        return false;
+    }
+
     public static List<String> routes(AudioManager am) {
         List<String> l = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 31) {
             for (AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
                 String k = kind(d.getType());
-                if (!k.isEmpty() && !l.contains(k)) l.add(k);
+                if (!k.isEmpty() && !l.contains(k) && !watch(d)) l.add(k);
             }
         }
-        if (l.isEmpty()) { l.add("earpiece"); l.add("speaker"); }
+        if (l.isEmpty()) {
+            l.add("earpiece"); l.add("speaker");
+            if (has(am, "wired")) l.add("wired");
+            if (has(am, "bluetooth")) l.add("bluetooth");
+        }
         return l;
     }
 
@@ -110,18 +115,32 @@ public final class DeviceAudio implements AudioIo {
             AudioDeviceInfo d = am.getCommunicationDevice();
             if (d != null) return kind(d.getType());
         }
-        return am.isSpeakerphoneOn() ? "speaker" : "earpiece";
+        return am.isSpeakerphoneOn() ? "speaker" : am.isBluetoothScoOn() ? "bluetooth" : has(am, "wired") ? "wired" : "earpiece";
     }
 
     @SuppressWarnings("deprecation")
     public static boolean setRoute(AudioManager am, String route) {
-        if (Build.VERSION.SDK_INT >= 31) {
-            for (AudioDeviceInfo d : am.getAvailableCommunicationDevices())
-                if (kind(d.getType()).equals(route)) return am.setCommunicationDevice(d);
-            return false;
-        }
-        if (!"speaker".equals(route) && !"earpiece".equals(route)) return false;
-        am.setSpeakerphoneOn("speaker".equals(route));
-        return true;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                for (AudioDeviceInfo d : am.getAvailableCommunicationDevices())
+                    if (kind(d.getType()).equals(route) && !watch(d)) return am.setCommunicationDevice(d);
+                return false;
+            }
+            if (!routes(am).contains(route)) return false;
+            boolean bt = "bluetooth".equals(route);
+            am.setSpeakerphoneOn("speaker".equals(route));
+            if (bt) am.startBluetoothSco(); else if (am.isBluetoothScoOn()) am.stopBluetoothSco();
+            am.setBluetoothScoOn(bt);
+            return true;
+        } catch (RuntimeException e) { return false; }
+    }
+
+    @SuppressWarnings("deprecation")
+    static void clearRoute(AudioManager am) {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) { am.clearCommunicationDevice(); return; }
+            if (am.isBluetoothScoOn()) { am.stopBluetoothSco(); am.setBluetoothScoOn(false); }
+            am.setSpeakerphoneOn(false);
+        } catch (RuntimeException ignored) { }
     }
 }
